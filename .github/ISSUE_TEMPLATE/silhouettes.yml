@@ -1,0 +1,22 @@
+name: Share silhouettes
+description: Send the silhouettes your console learnt, so everyone's map guesses get better
+title: "Silhouettes from my runs"
+labels: [silhouettes]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! On the console, press **Export new silhouettes**. It saves a zip in the `exports` folder (and opens that folder).
+        Drag the zip into the box below. Only silhouettes your console learnt are in it: nothing else from your PC.
+  - type: textarea
+    id: zip
+    attributes:
+      label: The zip
+      description: Drag exports\silhouettes_....zip here.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything odd? (optional)
+      description: For example a Pokémon you think was named wrong.

@@ -1,0 +1,5 @@
+# Python 3.10 - 3.12 (the OCR package does not support 3.13 yet)
+opencv-python>=4.8
+numpy>=1.24,<3
+rapidocr-onnxruntime==1.4.4
+websocket-client>=1.6

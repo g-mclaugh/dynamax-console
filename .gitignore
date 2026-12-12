@@ -1,0 +1,15 @@
+# made while you play: never committed
+.venv/
+__pycache__/
+diag/
+recordings/
+exports/
+run_state.json
+control.json
+bridge/map_frames/
+bridge/unknown_frames/
+bridge/silhouettes/_pending/
+bridge/silhouettes/_skipped/
+bridge/silhouettes/_views/
+bridge/silhouettes/*/_views/
+node_modules/

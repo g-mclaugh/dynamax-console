@@ -1,0 +1,95 @@
+"""
+Sharing silhouettes. The library in bridge/silhouettes/ ships with the repo, and every player's console adds to it as they play
+(each fight saves the silhouette of the spot it was fought at under the foe's name). "Export new silhouettes" on the console packs
+every silhouette that is not in the shipped library and was not exported before into one zip in exports/, to attach to a GitHub
+issue. The maintainer merges zips with tools/import_silhouettes.py.
+
+The shipped library is listed in bridge/silhouettes/manifest.json (sha1 of each png), so files the repo already has never go out.
+"""
+import hashlib
+import json
+import os
+import platform
+import time
+import zipfile
+
+
+def sha1(path):
+    with open(path, 'rb') as fh:
+        return hashlib.sha1(fh.read()).hexdigest()
+
+
+def library_files(sil_dir, views=True):
+    """(species, relative path) of every silhouette png: <Species>/NN.png and, with views, <Species>/_views/*.png."""
+    out = []
+    for sp in sorted(os.listdir(sil_dir)):
+        d = os.path.join(sil_dir, sp)
+        if sp.startswith('_') or not os.path.isdir(d):
+            continue
+        for f in sorted(os.listdir(d)):
+            if f.endswith('.png'):
+                out.append((sp, sp + '/' + f))
+        vd = os.path.join(d, '_views')
+        if views and os.path.isdir(vd):
+            for f in sorted(os.listdir(vd)):
+                if f.endswith('.png'):
+                    out.append((sp, sp + '/_views/' + f))
+    return out
+
+
+def _load(path, default):
+    try:
+        with open(path, encoding='utf-8') as fh:
+            return json.load(fh)
+    except Exception:
+        return default
+
+
+def pending(sil_dir, exports_dir):
+    """The silhouettes an export would send: not shipped with the repo, not exported before."""
+    shipped = set(_load(os.path.join(sil_dir, 'manifest.json'), {}).get('sha1', []))
+    sent = set(_load(os.path.join(exports_dir, 'exported.json'), []))
+    out = []
+    for sp, rel in library_files(sil_dir):
+        h = sha1(os.path.join(sil_dir, rel))
+        if h not in shipped and h not in sent:
+            out.append((sp, rel, h))
+    return out
+
+
+def count(sil_dir, exports_dir):
+    new = pending(sil_dir, exports_dir)
+    named = [x for x in new if '/_views/' not in x[1]]
+    return dict(silhouettes=len(named), views=len(new) - len(named), species=len({x[0] for x in new}))
+
+
+def export(sil_dir, exports_dir, version=''):
+    """Write exports/silhouettes_<time>.zip with every pending silhouette (and the species' type labels). Returns its path and
+    the counts, or None when there is nothing new."""
+    new = pending(sil_dir, exports_dir)
+    if not new:
+        return None
+    os.makedirs(exports_dir, exist_ok=True)
+    name = 'silhouettes_%s.zip' % time.strftime('%Y%m%d_%H%M%S')
+    path = os.path.join(exports_dir, name)
+    meta = _load(os.path.join(sil_dir, 'types.json'), {})
+    species = sorted({sp for sp, _, _ in new})
+    info = dict(made=time.strftime('%Y-%m-%d %H:%M'), console=version, python=platform.python_version(),
+                counts=count(sil_dir, exports_dir), species=species)
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        for sp, rel, _ in new:
+            z.write(os.path.join(sil_dir, rel), 'silhouettes/' + rel)
+        z.writestr('silhouettes/types.json', json.dumps({sp: meta[sp] for sp in species if sp in meta}, indent=1))
+        z.writestr('info.json', json.dumps(info, indent=1))
+    sent = _load(os.path.join(exports_dir, 'exported.json'), [])
+    with open(os.path.join(exports_dir, 'exported.json'), 'w', encoding='utf-8') as fh:
+        json.dump(sorted(set(sent) | {h for _, _, h in new}), fh)
+    return dict(path=path, name=name, **info['counts'])
+
+
+def write_manifest(sil_dir):
+    """Maintainer: list the shipped library (run before each commit of bridge/silhouettes)."""
+    hs = sorted(sha1(os.path.join(sil_dir, rel)) for _, rel in library_files(sil_dir))
+    with open(os.path.join(sil_dir, 'manifest.json'), 'w', encoding='utf-8') as fh:
+        json.dump(dict(note='sha1 of every silhouette shipped with the repo (tools/import_silhouettes.py keeps it up to date)', sha1=hs), fh, indent=0)
+    return len(hs)

@@ -1,0 +1,462 @@
+// Turns the bridge's /state plus the control page's settings into what the overlay draws. No DOM here.
+// Coordinates are the Switch screen at 1920x1080 (what the bridge reports and what OBS shows).
+const ROW_SIZES = DMX.ROW_SIZES;
+const lc = (t) => (t || '').toLowerCase();
+const HPS = (f) => (f == null ? 'full' : f <= 0.02 ? 'fainted' : f >= 0.97 ? 'full' : f > 0.5 ? 'green' : f > 0.2 ? 'yellow' : 'red');
+
+let advisor = null, DMX_NAMES = {}, ADV_DATA = null;
+function getAdvisor(data) {
+  if (!advisor) {
+    advisor = new DMX.Advisor(data);
+    ADV_DATA = data;
+    for (const m of data.rentals.concat(data.bosses)) {
+      // "Galarian Stunfisk" names one form; plain "Stunfisk" (older library entries) any of them, narrowed by the spot's type
+      for (const key of new Set([lc(m.name), lc(((m.form || '') + ' ' + m.name).trim())])) (DMX_NAMES[key] = DMX_NAMES[key] || []).push(m.id);
+    }
+  }
+  return advisor;
+}
+
+// The lair the bridge has read: stages[f].options[k] = {type, links, ...}; null until all of 2-4-4 are known.
+function buildStages(s, ctl) {
+  const rows = s.map && s.map.rows ? s.map.rows : [];
+  const L = s.lair;
+  const stages = [];
+  for (let f = 0; f < 4; f++) {
+    const r = rows[f] || [];
+    const options = [];
+    for (let k = 0; k < ROW_SIZES[f]; k++) {
+      const c = r.length === ROW_SIZES[f] ? r[k] : null;
+      const over = ctl.types && ctl.types[f + ',' + k];
+      const o = { type: over || (c ? lc(c.type) : null), x: c ? c.x : null, mon: null, event: null, links: [], linkEvents: {} };
+      if (f < 3 && L && L.links && L.links.length === 3 && L.links[f] && L.links[f].length === ROW_SIZES[f]) {
+        o.links = L.links[f][k].slice();
+        o.cross = !!(L.cross || []).some((x) => x.sources.some(([ff, kk]) => ff === f && kk === k));
+      }
+      options.push(o);
+    }
+    stages.push({ options, chosen: null, pre: null });
+  }
+  // species the map reader recognised from the silhouette library (only a clear winner)
+  if (L && L.spots) L.spots.forEach((row, f) => (row || []).forEach((g, k) => {
+    const o = stages[f] && stages[f].options[k];
+    if (!o || !g || !g.length) return;
+    const top = g[0], second = g[1];
+    if (top.score >= 0.78 && (!second || top.score - second.score >= 0.06)) {
+      const m = (DMX_NAMES[lc(top.name)] || []).find((id) => { const mm = advisor && advisor.mon(id); return !o.type || !mm || mm.types.map(lc).includes(o.type); });
+      if (m) { o.mon = m; o.monGuess = top.name; }
+    }
+  }));
+  // an encounter past a crossroads is read once (ks = the fights feeding it): it lies on every one of their routes to path j
+  if (L && L.events) for (const e of L.events) for (const k of e.ks || [e.k]) {
+    const o = stages[e.f] && stages[e.f].options[k];
+    if (!o) continue;
+    if (e.j === null) { o.post = e.kind; o.cross = true; } else o.linkEvents[e.j] = e.kind;
+  }
+  return stages;
+}
+
+const complete = (stages) => stages.every((st, f) => st.options.length === ROW_SIZES[f] && st.options.every((o) => o.type));
+
+// Which row is the player choosing a path for. Fights seen so far = the row index (before fight 1 it is row 0).
+function currentRow(s, ctl) {
+  if (ctl.row != null) return ctl.row;
+  return Math.max(0, Math.min(3, s.fight_no || 0));
+}
+
+// Who in the run is a real person. Your name is first on the draft. A teammate is real when you marked them on the control page,
+// else when their name was seen in the lobby while people were being invited; everyone else is a CPU. Before the draft names are
+// known, the control page's head count is used.
+function kindsOf(s, ctl) {
+  const names = (s.pick && s.pick.players) || [];
+  const lobby = (s.lobby && s.lobby.names) || [];
+  const fix = ctl.real || {};
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    const name = names[i] || null;
+    let kind;
+    if (i === 0) kind = 'me';
+    else if (name && fix[name] != null) kind = fix[name] ? 'human' : 'cpu';
+    else if (name && names.length >= 2) kind = lobby.some((w) => nrm(w) === nrm(name)) ? 'human' : 'cpu';
+    else kind = i <= (ctl.humans || 1) - 1 ? 'human' : 'cpu';
+    out.push({ name, kind, how: i === 0 ? 'you' : name && fix[name] != null ? 'set by hand' : name && names.length >= 2 ? (kind === 'human' ? 'seen in the lobby' : 'not in the lobby') : 'head count' });
+  }
+  return out;
+}
+const humansOf = (s, ctl) => kindsOf(s, ctl).filter((k) => k.kind !== 'cpu').length;
+
+function buildTeam(s, ctl, adv) {
+  const names = (s.pick && s.pick.players) || [];
+  const picks = (s.pick && s.pick.picks) || {};
+  const party = s.party || [];
+  const team = [], kinds = kindsOf(s, ctl);
+  for (let i = 0; i < 4; i++) {
+    let mon = i === 0 ? ctl.me || picks[names[0]] : picks[names[i]];
+    if (i === 0 && !mon) mon = ctl.me;
+    if (i > 0 && ctl.allies && ctl.allies[i - 1]) mon = ctl.allies[i - 1];
+    team.push({ id: 'm' + i, kind: kinds[i].kind, name: kinds[i].name, mon: mon && adv.mon(mon) ? mon : null,
+      hp: HPS(party[i] && party[i].hp) });
+  }
+  return team;
+}
+
+// Matches what is on screen right now to lair nodes (f,k): same type, same x (the map only scrolls up and down).
+function matchLive(labels, stages, prefRow) {
+  const out = [];
+  for (const l of labels || []) {
+    const t = lc(l.type);
+    let best = null;
+    stages.forEach((st, f) => st.options.forEach((o, k) => {
+      if (o.type !== t || o.x == null) return;
+      const dx = Math.abs(o.x - l.x);
+      if (dx > 90) return;
+      const sc = dx + Math.abs(f - prefRow) * 1000;
+      if (!best || sc < best.sc) best = { f, k, sc };
+    }));
+    out.push({ label: l, type: t, f: best ? best.f : null, k: best ? best.k : null });
+  }
+  return out;
+}
+
+function compute(s, ctl, data, foes) {
+  foes = foes || {};
+  const adv = getAdvisor(data);
+  const res = { ok: false, why: '', screen: s.screen, fresh: s.age != null ? s.age < 6 : true, row: 0, nodes: [], best: null, ranks: [], path: [], source: 'none' };
+  const row = currentRow(s, ctl);
+  res.row = row;
+  const boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);
+  if (!boss) { res.why = 'No boss chosen yet (control page).'; return res; }
+  const team = buildTeam(s, ctl, adv);
+  if (!team.some((m) => m.mon)) { res.why = 'Your Pokémon is not known yet (control page).'; return res; }
+  const humans = humansOf(s, ctl);
+  const plan = { boss, allies: 3, humans: humans - 1, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), fightsLeft: Math.max(0, 3 - row), legendNext: false };
+  const stages = buildStages(s, ctl);
+  const live = (s.route && s.route.labels) || [];
+  const ls = s.lair_status || {};
+  const linked0 = !!(s.lair && s.lair.links && s.lair.links.length === 3);
+  // the read failed, or the opening scroll is long past without one (run2 restarted mid-run): fall back to what is on screen
+  const failed = !ls.busy && (ls.ok === false || (!linked0 && (s.fight_no || 0) >= 1));
+  const linked = !!(s.lair && s.lair.links && s.lair.links.length === 3);
+  // a route needs the whole map: every type AND the lines between the fights (types alone made it flip in run 8)
+  // ...and the bridge's second read from every saved frame (the live stitch can skip frames: run 9 lost 3C to a seam)
+  const settled = ls.final !== false;
+  if (complete(stages) && ((linked && settled) || failed)) {
+    // rows already walked: the path taken (control page), else unknown = free
+    // rows already walked: the path you set by hand, else the one whose type matches the foe you fought there (and that the previous path leads to)
+    for (let f = 0; f < row; f++) {
+      const set = (ctl.chosen || [])[f];
+      if (set != null && stages[f].options[set]) { stages[f].chosen = set; continue; }
+      // the path the group decided on, seen on the map (its cloud lights up), or the one the reader matched to the foe
+      const seen = (s.taken || [])[f];
+      if (seen != null && stages[f].options[seen]) { stages[f].chosen = seen; continue; }
+      const foe = adv.mon(foes[String(f + 1)]);
+      if (!foe) continue;
+      const prev = f > 0 && stages[f - 1].chosen != null ? stages[f - 1].options[stages[f - 1].chosen] : null;
+      let c = stages[f].options.map((o, k) => k).filter((k) => foe.types.map(lc).includes(stages[f].options[k].type));
+      if (prev && prev.links.length) { const l = c.filter((k) => prev.links.includes(k)); if (l.length) c = l; }
+      if (c.length === 1) stages[f].chosen = c[0];
+      else if (c.length > 1) (res.unsure = res.unsure || []).push({ f, ks: c });   // two paths of the foe's type: ask
+    }
+    // paths you pinned ahead (tap a fight on the console's map): the route is planned through them
+    res.pinned = [];
+    for (let f = row; f < 3; f++) {
+      const set = (ctl.chosen || [])[f];
+      if (set != null && stages[f] && stages[f].options[set]) { stages[f].chosen = set; res.pinned[f] = set; }
+    }
+    res.chosen = stages.map((st, f) => (f < row ? st.chosen : null));
+    // only the boss's type known ("Anything is fine", a friend's lobby): plan against each legendary it can be, and take the
+    // path most of them agree on
+    const cands = (s.bosses || []).map((b) => adv.mon(b)).filter(Boolean);
+    let adviseMap = null;
+    if (cands.length > 1) {
+      const votes = new Map();
+      for (const c of cands) {
+        const a = adv.adviseMap({ stages, battle: Math.max(1, row), fightDone: row > 0, team, plan: { ...plan, boss: c }, hearts: plan.hearts });
+        if (!a || !a.best) continue;
+        const key = a.best.pick.join(','), v = votes.get(key) || { n: 0, score: 0, a };
+        v.n++; v.score += a.best.score; votes.set(key, v);
+      }
+      const top = [...votes.values()].sort((x, y) => y.n - x.n || y.score - x.score)[0];
+      if (top) { adviseMap = top.a; res.bossNote = `Boss not known: planned against ${cands.length} ${lc(cands[0].types.find((t) => cands.every((c) => c.types.includes(t))) || '')}-type legendaries (${top.n} of them favour this route).`; }
+    } else adviseMap = adv.adviseMap({ stages, battle: Math.max(1, row), fightDone: row > 0, team, plan, hearts: plan.hearts });
+    if (adviseMap && adviseMap.best) {
+      res.ok = true; res.source = 'map';
+      res.best = adviseMap.best;
+      res.fork = adviseMap.fork;
+      res.byOption = [...adviseMap.byOption.entries()];
+      res.path = adviseMap.best.pick; // best path index per row
+      LAST_ROUTE = { path: res.path, stages, chosen: res.chosen };
+      res.nodes = matchLive(live, stages, row);
+      res.stages = stages.map((st) => st.options.map((o) => ({ type: o.type, links: o.links, guess: o.monGuess || null })));
+      res.score = Math.round(adviseMap.best.score);
+      return res;
+    }
+  }
+  // The whole lair is not read. Until the reader has given up, say nothing: a ranking of the types on screen can flip once the map
+  // is read (run 8: Poison, then Normal a few seconds later, too late to change). Only a failed read falls back to the types on screen.
+  const me = team[0].mon ? adv.mon(team[0].mon) : null;
+  if (!failed) { res.why = ls.busy ? 'Reading the map… no advice until the whole map is read.' : linked && !settled ? 'Checking the map once more from every saved frame…' : (s.lair && s.lair.links ? 'Reading the type labels…' : 'Waiting for the map scroll.'); return res; }
+  if (me && live.length) {
+    const ranks = adv.rankPaths(me, 1, live.map((l) => lc(l.type)), { allies: 3, humans: humans - 1 });
+    res.ok = true; res.source = 'types'; res.ranks = ranks;
+    res.nodes = live.map((l) => ({ label: l, type: lc(l.type), f: null, k: null }));
+    res.why = 'The map could not be read (' + (ls.why || 'no read this run') + '): ranking only the paths on screen against your Pokémon, so the rest of the route is not considered.';
+  } else res.why = 'Waiting for the map.';
+  return res;
+}
+// The draft: rank the Pokémon on the three cards against the final boss(es) and the rest of the run.
+function computePick(s, ctl, data, memo) {
+  const adv = getAdvisor(data);
+  // the cards on screen now, plus the ones seen earlier in other slots (a card the text box hides is still on offer); picked ones are gone
+  const taken = new Set(Object.values((s.pick && s.pick.picks) || {}));
+  const seen = new Map();
+  for (const [slot, id] of Object.entries((memo && memo.cards) || {})) seen.set(+slot, { id, slot: +slot });
+  for (const o of (s.pick && s.pick.offer) || []) if (o.slot != null) seen.set(o.slot, { id: o.id, slot: o.slot });
+  const offer = [...seen.values()].filter((o) => adv.mon(o.id) && !taken.has(o.id));
+  const res = { ok: false, why: '', cards: [] };
+  if (!offer.length) { res.why = 'Waiting for the cards.'; return res; }
+  let bosses = ((s.bosses && s.bosses.length) ? s.bosses : ctl.boss ? [ctl.boss] : []).map((b) => adv.mon(b)).filter(Boolean);
+  const humans = humansOf(s, ctl);
+  const rows = offer.map((o, i) => ({ id: o.id, slot: o.slot != null ? o.slot : i, v: 0 }));
+  if (bosses.length) {
+    for (const boss of bosses) {
+      const plan = { boss, allies: 3, humans: humans - 1, hearts: 4, fightsLeft: 3, legendNext: false };
+      for (const r of adv.rankPicks(rows.map((x) => x.id), plan)) {
+        const row = rows.find((x) => x.id === r.id);
+        row.v += r.value / bosses.length;
+        if (!row.reasons) row.reasons = r.reasons;
+      }
+    }
+    // a plain-language standing: how this card ranks among all rentals for this run (value against the boss and the fights before)
+    const all = rentalValues(adv, bosses, humans);
+    for (const r of rows) r.pct = Math.round(100 * all.filter((v) => v < r.v).length / Math.max(1, all.length));
+    res.boss = bosses[0].name;
+  } else {
+    const c = { allies: 3, humans: humans - 1 };
+    for (const r of rows) r.v = adv.generic(adv.mon(r.id), c);
+    res.why = 'No boss chosen: ranked on general strength (pick the boss on the control page).';
+  }
+  rows.sort((a, b) => b.v - a.v);
+  const top = rows[0] ? rows[0].v : 0;
+  res.cards = rows.map((r, i) => ({ id: r.id, slot: r.slot, score: Math.round(r.v), rank: i + 1, name: adv.mon(r.id).name, pct: r.pct, reasons: r.reasons || [],
+    grade: gradeOf(r.pct), general: generalPct(adv, r.id, humans), behind: i === 0 || !top ? 0 : Math.round(100 * (top - r.v) / Math.abs(top)) }));
+  res.hidden = [0, 1, 2].filter((k) => !seen.has(k) || taken.has(seen.get(k).id));
+  res.ok = true;
+  return res;
+}
+// every rental's value for this run, to say where a card stands ("better than 85% of rentals"); cached per boss and head count
+const RV = {};
+function rentalValues(adv, bosses, humans) {
+  const key = bosses.map((b) => b.id).join(',') + '|' + humans;
+  if (RV[key]) return RV[key];
+  const ids = DMX_ALL_RENTALS(), sum = new Map(ids.map((id) => [id, 0]));
+  for (const boss of bosses) {
+    const plan = { boss, allies: 3, humans: humans - 1, hearts: 4, fightsLeft: 3, legendNext: false };
+    for (const r of adv.rankPicks(ids, plan)) sum.set(r.id, sum.get(r.id) + r.value / bosses.length);
+  }
+  return (RV[key] = [...sum.values()]);
+}
+let RENTAL_IDS = null;
+function DMX_ALL_RENTALS() { return RENTAL_IDS || (RENTAL_IDS = ADV_DATA.rentals.map((m) => m.id)); }
+// where a Pokémon stands among all rentals: in general (vs the den's regular foes) and for this run (the boss and what is on the route)
+const RG = {};
+function generalPct(adv, id, humans) {
+  const key = String(humans);
+  if (!RG[key]) RG[key] = DMX_ALL_RENTALS().map((x) => adv.generic(adv.mon(x), { allies: 3, humans: humans - 1 }));
+  const v = adv.generic(adv.mon(id), { allies: 3, humans: humans - 1 }), all = RG[key];
+  return Math.round(100 * all.filter((x) => x < v).length / Math.max(1, all.length));
+}
+const RR = {};
+function runPct(adv, id, plan) {
+  const key = [plan.boss.id, plan.humans, plan.next ? plan.next.mon + '/' + plan.next.type : '', plan.legendNext].join('|');
+  if (!RR[key]) RR[key] = DMX_ALL_RENTALS().map((x) => adv.value(adv.mon(x), 1, plan));
+  const v = adv.value(adv.mon(id), 1, plan), all = RR[key];
+  return Math.round(100 * all.filter((x) => x < v).length / Math.max(1, all.length));
+}
+function ranksOf(s, ctl, id) {
+  const adv = getAdvisor(ADV_DATA), plan = teamPlan(s, ctl, adv), m = adv.mon(id);
+  if (!m) return null;
+  const g = generalPct(adv, id, humansOf(s, ctl));
+  return { general: g, generalGrade: gradeOf(g), run: plan ? runPct(adv, id, plan) : null, runGrade: plan ? gradeOf(runPct(adv, id, plan)) : '' };
+}
+const gradeOf = (pct) => (pct == null ? '' : pct >= 90 ? 'Excellent' : pct >= 75 ? 'Great' : pct >= 55 ? 'Good' : pct >= 35 ? 'Fair' : 'Weak');
+// what a swap's gain means, in words
+const gainWord = (g) => (g >= 8 ? 'clear upgrade' : g >= 3 ? 'slight upgrade' : g > -3 ? 'about even' : 'worse');
+
+// The fight: what to do this turn, with the move rows' screen positions so the overlay can mark them.
+const nrm = (x) => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function computeFight(s, ctl, data, memo) {
+  const adv = getAdvisor(data);
+  const b = s.battle, res = { ok: false, why: '' };
+  if (!b || !b.foe) { res.why = 'No foe read yet.'; return res; }
+  const fd = s.fight || {};
+  if (fd.me_down) {
+    // fainted: no moves until it is back (full HP, next turn); Cheer is the turn
+    return { ok: true, cheer: true, headline: 'Cheer', menu: [], dyn: null, maxed: false, why: '',
+      notes: ['Your Pokémon fainted: it comes back at full HP next turn. Cheer for your team this turn.' + (fd.dynamax && fd.dynamax.ready ? ' You hold the Dynamax Energy, so the cheer is powered up.' : '')] };
+  }
+  // the name on screen cannot tell Dugtrio from Alolan Dugtrio: prefer the form seen with its moves (move menu), then the one set by hand
+  let me = adv.mon(b.me || ctl.me);
+  const same = (id) => { const m = adv.mon(id); return m && me && m.dex === me.dex ? m : null; };
+  me = same(ctl.me) || same(memo && memo.me) || me;
+  const foe = adv.mon(b.foe);
+  if (!foe) { res.why = 'Foe not recognised.'; return res; }
+  if (!me) { res.why = 'Your Pokémon is not recognised (set it on the control page).'; return res; }
+  const f = s.fight || { dynamax: {} };
+  const maxed = !!f.dynamax.me_active || !!b.max_moves;
+  const src = b.moves && b.moves.some((m) => m.name) && !maxed ? b.moves : (memo && memo.moves) || [];
+  const ppList = me.moves.map((n) => { const m = src.find((x) => x.name && nrm(x.name) === nrm(n)); return m ? m.pp : null; });
+  const pp = ppList.every((v) => v != null) ? ppList : null;
+  const boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);
+  const humans = humansOf(s, ctl);
+  let r;
+  try {
+    r = adv.adviseBattle({ me, hp: HPS(b.hp && b.hpmax ? b.hp / b.hpmax : 1), foe, turn: Math.max(1, f.turn || 1),
+      dyn: maxed ? 'active' : f.dynamax.ready === true ? 'available' : 'unavailable', allies: 3, humans: humans - 1,
+      pp, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
+      foeStatus: f.foe_status || null, terrain: f.terrain || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null });
+  } catch (e) { res.why = 'Advisor error: ' + e.message; return res; }
+  res.ok = true; res.headline = r.headline; res.dyn = r.dyn; res.notes = r.notes; res.maxed = maxed;
+  // with real teammates: is one of them the better Dynamaxer against this foe? (CPUs never Dynamax, so only people count)
+  try {
+    const team = buildTeam(s, ctl, adv), down = (f.down || []).map(nrm);
+    const maxBest = (m) => { const t = adv.tf(m, foe); let best = null; for (const mv of adv.damaging(t)) { const v = adv.attackValue(t, mv, foe, true).v; if (!best || v > best.v) best = { v, move: mv.name }; } return best; };
+    const mine = maxBest(me);
+    const mates = team.filter((m, i) => i > 0 && m.kind === 'human' && m.mon && !(m.name && down.includes(nrm(m.name))))
+      .map((m) => ({ name: m.name || 'Teammate', mon: adv.mon(m.mon), b: maxBest(adv.mon(m.mon)) })).filter((x) => x.b).sort((a, b2) => b2.b.v - a.b.v);
+    const top = mates[0];
+    if (!maxed && !f.dynamax.me_active && mine && top && top.b.v >= mine.v * 1.25 && top.b.v - mine.v >= 0.05) {
+      const pc = (v) => (v >= 1 ? '100%+' : Math.round(v * 100) + '%');
+      const MAXN = { normal: 'Strike', fire: 'Flare', water: 'Geyser', electric: 'Lightning', grass: 'Overgrowth', ice: 'Hailstorm', fighting: 'Knuckle', poison: 'Ooze', ground: 'Quake', flying: 'Airstream', psychic: 'Mindstorm', bug: 'Flutterby', rock: 'Rockfall', ghost: 'Phantasm', dragon: 'Wyrmwind', dark: 'Darkness', steel: 'Steelspike', fairy: 'Starfall' };
+      const mt = adv.move(top.b.move), mxName = mt && MAXN[lc(mt.type)] ? 'Max ' + MAXN[lc(mt.type)] : 'its Max Move';
+      res.dmaxBy = { name: top.name, mon: top.mon.name, move: top.b.move, theirs: top.b.v, mine: mine.v };
+      const why = `${top.name}'s ${top.mon.name} hits harder Dynamaxed (${mxName} from ${top.b.move}: about ${pc(top.b.v)} of its HP a hit, yours about ${pc(mine.v)}).`;
+      if (f.dynamax.ready === true && ['now', 'first', 'hold'].includes(res.dyn && res.dyn.call)) res.dyn = { call: 'pass', text: `Don’t Dynamax: leave it for ${top.name}. ${why} Unused, the energy moves on to the next player.` };
+      else res.notes = [`Best Dynamaxer this fight: ${why}`].concat(res.notes || []);
+    }
+  } catch (e) { /* advice without it */ }
+  res.moveMenu = !!b.move_menu; res.cmdMenu = !!b.cmd_menu; res.dmaxPos = b.dynamax_pos || null;
+  // pair each menu row with the advisor's row: by name, or by position while Dynamaxed (the menu then lists Max Moves)
+  res.menu = (b.moves || []).map((m, i) => {
+    let row = m.name ? r.rows.find((x) => nrm(x.move) === nrm(m.name)) : null;
+    if (!row && maxed) row = r.rows[i];
+    // while Dynamaxed the menu shows Max Moves: name the row as the game does ("Max Geyser"), not by the move it replaces
+    const maxName = !maxed ? null : m.shown && /^(max|g-max)\s/i.test(m.shown.trim()) ? m.shown.trim() : row && row.maxName ? row.maxName : null;
+    return { y: m.y == null ? null : m.y, shown: m.shown, score: row ? row.score : null, pick: !!(row && row.pick), out: !!(row && row.out), tag: row ? (row.tags[0] || '') : '',
+      label: maxName ? maxName + (row && row.label && !/^max|^g-max/i.test(row.label) ? ' (' + row.label + ')' : '') : row ? row.label : (m.shown || '') };
+  });
+  return res;
+}
+// the route the map advice last chose: swaps and trades are judged against the next fight on it, not just the boss
+let LAST_ROUTE = null;
+function nextOnRoute(n) {
+  if (!LAST_ROUTE || n >= 3) return null;
+  const st = LAST_ROUTE.stages[n], k = (LAST_ROUTE.chosen && LAST_ROUTE.chosen[n] != null) ? LAST_ROUTE.chosen[n] : LAST_ROUTE.path[n];
+  const o = st && k != null && k >= 0 ? st.options[k] : null;
+  return o && (o.mon || o.type) ? { mon: o.mon || null, type: o.type || null } : null;
+}
+function teamPlan(s, ctl, adv) {
+  const boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);
+  if (!boss) return null;
+  const n = s.fight_no || 0;
+  const next = n < 3 ? nextOnRoute(n) : null;
+  return { boss, allies: 3, humans: humansOf(s, ctl) - 1, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), fightsLeft: Math.max(0, 3 - n), legendNext: n >= 3, next: next || undefined };
+}
+
+// Backpacker: which of the offered items helps your Pokémon most.
+function computeItems(s, ctl, data, memo) {
+  const adv = getAdvisor(data), res = { ok: false, why: '' };
+  const enc = s.encounter;
+  const offered = (enc && enc.offer) || [];
+  if (!offered.length) { res.why = 'Waiting for the item list.'; return res; }
+  const team = buildTeam(s, ctl, adv), me = adv.mon(ctl.me) || adv.mon(memo && memo.me) || team[0].mon && adv.mon(team[0].mon) || adv.mon(s.battle && s.battle.me);
+  const plan = teamPlan(s, ctl, adv);
+  if (!me || !plan) { res.why = !plan ? 'No boss chosen (control page).' : 'Your Pokémon is not known (control page).'; return res; }
+  const src = (memo && memo.moves) || [];
+  const pp = me.moves.map((n) => { const m = src.find((x) => x.name && nrm(x.name) === nrm(n)); return m ? m.pp : null; });
+  const r = adv.adviseItems(me.id, DMX.HP_FRAC[team[0].hp] || 1, offered, plan, null, pp.every((v) => v != null) ? pp : null);
+  res.ok = true; res.rows = r.rows.map((x) => ({ item: x.item, gain: x.gain, text: x.text })); res.best = r.best && r.best.item;
+  return res;
+}
+
+// After a win: swap your Pokémon for the one you just beat?
+function computeSwap(s, ctl, data, foes) {
+  const adv = getAdvisor(data), res = { ok: false, why: '' };
+  // after the legendary the run is over: nothing to swap to
+  if ((s.fight_no || 0) >= 4) { res.why = 'The legendary is the last fight: nothing to swap.'; res.boss = true; return res; }
+  const cand = adv.mon((foes || {})[String(s.fight_no || 0)]);
+  const plan = teamPlan(s, ctl, adv), team = buildTeam(s, ctl, adv);
+  if (!cand) { res.why = 'Foe of this fight not known.'; return res; }
+  if (!plan) { res.why = 'No boss chosen (control page).'; return res; }
+  if (!team.some((m) => m.mon)) { res.why = 'Your Pokémon is not known (control page).'; return res; }
+  const r = adv.adviseSwap(cand.id, team, plan, 'claim');
+  const mine = r.rows.find((x) => x.member.kind === 'me');
+  res.ok = true; res.name = cand.name; res.verdict = r.verdict; res.gain = mine ? Math.round(mine.gain) : null; res.mineVerdict = mine && mine.gain >= 8 ? 'take' : mine && mine.gain >= 3 ? 'maybe' : 'pass';
+  res.why = mine && mine.why && mine.why[0] || '';
+  // only people choose (a CPU takes it at random): the one who gains most should take it, if anyone
+  const myName = (s.pick && s.pick.players && s.pick.players[0]) || 'You';
+  res.people = r.eligible.map((x) => ({ name: x.member.kind === 'me' ? myName : x.member.name || 'Teammate', me: x.member.kind === 'me', mon: adv.mon(x.member.mon).name, id: x.member.mon, gain: Math.round(x.gain),
+    word: gainWord(x.gain), why: (x.why || []).slice(0, 2) }));
+  res.whyList = mine && mine.why ? mine.why.slice(0, 3) : [];
+  const top = r.eligible[0];
+  res.candId = cand.id;
+  res.who = top && (r.verdict === 'take' || (r.verdict === 'maybe' && top.gain > 0)) ? { name: top.member.kind === 'me' ? myName : top.member.name || 'Teammate', me: top.member.kind === 'me', gain: Math.round(top.gain), close: r.verdict !== 'take' } : null;
+  return res;
+}
+
+// Advice for the other real players (who may not run this app): their draft pick, their move each turn, and who takes a caught Pokémon.
+function computeTeam(s, ctl, data, foes, memo) {
+  const adv = getAdvisor(data), kinds = kindsOf(s, ctl), team = buildTeam(s, ctl, adv);
+  const res = { kinds, mates: [], pick: null, swap: null };
+  const real = team.filter((m, i) => i > 0 && m.kind === 'human');
+  // the draft: when a real teammate is choosing, the best card still on offer is theirs to take
+  const dec = s.pick && s.pick.decider;
+  if (s.screen === 'pick' || (s.pick && s.pick.offer && s.pick.offer.length && !(s.fight_no > 0))) {
+    const pk = computePick(s, ctl, data, memo);
+    const k = kinds.find((x) => x.name && dec && nrm(x.name) === nrm(dec));
+    if (pk.ok && pk.cards.length) res.pick = { decider: dec || null, kind: k ? k.kind : null, best: pk.cards[0].name, score: pk.cards[0].score, cards: pk.cards };
+  }
+  // the fight: each real teammate's best move against this foe (their PP and Dynamax are not visible, so full PP, no Dynamax)
+  const b = s.battle, foe = b && b.foe && adv.mon(b.foe), boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);
+  for (const m of real) {
+    const row = { name: m.name || 'Teammate', mon: m.mon ? adv.mon(m.mon).name : null, move: null, why: '' };
+    const down = ((s.fight && s.fight.down) || []).some((n) => m.name && nrm(n) === nrm(m.name));
+    if (!m.mon) row.why = 'Pokémon not known (draft not read)';
+    else if (down && foe && s.fight_no > 0) { row.move = 'Cheer'; row.label = 'Cheer'; row.tag = 'fainted: back next turn'; row.alts = []; }
+    else if (foe && s.fight_no > 0) {
+      try {
+        const f = s.fight || {};
+        const r = adv.adviseBattle({ me: adv.mon(m.mon), hp: m.hp, foe, turn: Math.max(1, f.turn || 1), dyn: 'unavailable', allies: 3, humans: humansOf(s, ctl) - 1,
+          pp: null, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
+          foeStatus: f.foe_status || null, twice: !!f.weak });
+        const p = r.rows.find((x) => x.pick) || r.rows[0];
+        row.move = p ? p.move : null; row.label = p ? p.label : null; row.tag = p && p.tags ? p.tags[0] || '' : '';
+        row.alts = r.rows.filter((x) => x !== p && !x.out).sort((a, b2) => b2.score - a.score).slice(0, 1).map((x) => x.move);
+      } catch (e) { row.why = 'advisor error: ' + e.message; }
+    }
+    res.mates.push(row);
+  }
+  // after a win: who (if anyone) should take the caught Pokémon
+  if (['swap', 'catch'].includes(s.screen) || (s.swap && s.swap.new)) {
+    const f2 = Object.assign({}, foes || {});
+    if (s.swap && s.swap.new) f2[String(s.fight_no || 0)] = s.swap.new;
+    const sw = computeSwap(s, ctl, data, f2);
+    if (sw.ok) res.swap = { name: sw.name, who: sw.who, people: sw.people, verdict: sw.verdict };
+  }
+  return res;
+}
+
+// Scientist: trade for a random rental?
+function computeScientist(s, ctl, data) {
+  const adv = getAdvisor(data), res = { ok: false, why: '' };
+  const plan = teamPlan(s, ctl, adv), team = buildTeam(s, ctl, adv);
+  if (!plan || !team.some((m) => m.mon)) { res.why = 'Need the boss and your Pokémon (control page).'; return res; }
+  const r = adv.adviseScientist(team, plan), mine = r.rows.find((x) => x.member.kind === 'me');
+  res.ok = true; res.verdict = r.verdict; res.better = mine ? Math.round(mine.better * 100) : null;
+  res.mineVerdict = !mine ? 'none' : mine.better >= 0.6 ? 'take' : mine.better >= 0.45 ? 'maybe' : 'pass';
+  // each person decides for themselves (CPUs at random): how likely a random rental beats what they have
+  res.people = r.rows.filter((x) => x.member.kind !== 'cpu').map((x) => ({ name: x.member.kind === 'me' ? 'You' : x.member.name || 'Teammate', mon: adv.mon(x.member.mon).name,
+    better: Math.round(x.better * 100), verdict: x.better >= 0.6 ? 'take' : x.better >= 0.45 ? 'maybe' : 'pass' }));
+  return res;
+}
+if (typeof module !== 'undefined') module.exports = { compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf };

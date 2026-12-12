@@ -1,0 +1,11 @@
+{
+  "name": "dynamax-console",
+  "private": true,
+  "description": "Builds web/advisor.js from src/ (only needed when you change the advisor)",
+  "scripts": {
+    "build": "esbuild src/entry.ts --bundle --format=iife --global-name=DMX --outfile=web/advisor.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

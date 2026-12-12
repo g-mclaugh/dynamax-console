@@ -1,0 +1,557 @@
+"""Read the lair map (which path leads to which, crossroads, encounters on the lines) from the opening scroll.
+
+The game scrolls the map from the start up to the boss and back. Frames only ever move vertically, so each is registered
+to the previous one with ORB matches and pasted into one tall picture. In that picture the corridors are the light floor
+between the dark rocks: a thinned copy of the floor is walked upwards from every fight (stopping at the next fight) to see which
+fights it reaches. Encounters are the NPC / berry sprites standing on the floor; each is given to the line it stands on.
+"""
+import os
+from collections import deque
+
+import cv2
+import numpy as np
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SC = 0.5            # frames are kept at half the 1920 capture
+EVENTS = ('berries', 'scientist', 'backpacker')
+
+
+def _prep(img):
+    return cv2.resize(img, (960, 540), interpolation=cv2.INTER_AREA)
+
+
+class Stitcher:
+    """Pastes the frames of the opening scroll (start -> boss) into one tall picture."""
+
+    def __init__(self):
+        self.orb = cv2.ORB_create(2500)
+        self.bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+        self.mask = np.full((540, 960), 255, np.uint8)
+        self.mask[:, :130] = 0; self.mask[:70] = 0; self.mask[515:] = 0   # party panel, hearts, the black bar below
+        self.reset()
+
+    def reset(self):
+        self.prev = None       # (keypoints, descriptors) of the last frame
+        self.y = 0.0           # world y of the last frame's top (up = smaller)
+        self.top = 0.0         # smallest y seen
+        self.kept = []         # (world y, frame)
+        self.last_kept = None
+        self.maxup = 0.0
+        self.done = False
+        self.breaks = 0
+        self.seen = []         # (kind, x, world y, score)
+        self.still_t, self.still_y = None, 0.0
+        self.last_spr = None   # world y of the last sprite search (it costs ~0.08 s: every 80 px of scroll is enough)
+        self.vel, self.t = None, None   # scroll speed (px/s) and time of the last placed frame, to bridge a frame that cannot be matched
+
+    def _feat(self, img):
+        g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        return self.orb.detectAndCompute(g, self.mask)
+
+    def _shift(self, a, b):
+        ka, da = a; kb, db = b
+        if da is None or db is None or len(ka) < 30 or len(kb) < 30:
+            return None
+        ms = self.bf.match(da, db)
+        if len(ms) < 25:
+            return None
+        d = np.array([(kb[m.trainIdx].pt[1] - ka[m.queryIdx].pt[1], kb[m.trainIdx].pt[0] - ka[m.queryIdx].pt[0]) for m in ms])
+        med = np.median(d[:, 0]); ok = np.abs(d[:, 0] - med) < 3
+        if ok.sum() < 25 or abs(np.median(d[ok, 1])) > 3:
+            return None
+        return float(med)
+
+    def add(self, frame):
+        """Returns True while frames are still being collected."""
+        if self.done:
+            return False
+        img = _prep(frame)
+        f = self._feat(img)
+        now = time.time()
+        if self.prev is None:
+            self.y = 0.0
+        else:
+            dy = self._shift(self.prev, f)
+            if dy is None:
+                self.breaks += 1
+                # too far from the last frame to match (the reader was busy): place it by the scroll speed so far, but keep it out of
+                # the picture; the next frames match against it
+                if self.vel is not None and self.t is not None and now - self.t < 1.0:
+                    self.y -= self.vel * (now - self.t); self.t = now
+                self.prev = f
+                return True
+            if self.t is not None and now > self.t:
+                v = dy / (now - self.t)
+                self.vel = v if self.vel is None else 0.5 * self.vel + 0.5 * v
+            self.y -= dy              # picture moves down by dy when the camera goes up
+        self.t = now
+        self.prev = f
+        if not self.done and self.y <= self.top + 1 + 40 and (self.last_spr is None or abs(self.y - self.last_spr) >= 80):
+            self.last_spr = self.y
+            for k, x, yy, sc in sprites(img):
+                self.seen.append((k, x, yy + self.y, sc))
+        if self.last_kept is None or abs(self.y - self.last_kept) >= 20:
+            self.kept.append((self.y, img)); self.last_kept = self.y
+        self.top = min(self.top, self.y)
+        # the scroll turns round at the boss: from then on nothing new is learnt
+        if self.y < self.top + 1:
+            self.maxup = self.y
+        if self.y > self.top + 120 and len(self.kept) > 8:
+            self.done = True
+        # the camera rests on the boss for a few seconds before it turns round: once it has climbed far and stood still for 0.8 s, it is done
+        now = time.time()
+        if self.top < -600 and self.still_t is not None and abs(self.y - self.still_y) < 3:
+            if now - self.still_t > 0.8 and len(self.kept) > 8:
+                self.done = True
+        else:
+            self.still_t, self.still_y = now, self.y
+        return not self.done
+
+    def leave(self):
+        """The map went off screen: the opening scroll is over (or it never was one)."""
+        if not self.done:
+            if len(self.kept) >= 8:
+                self.done = True
+            else:
+                self.reset()
+
+    def picture(self):
+        """The stitched map (960 wide, BGR) or None."""
+        if len(self.kept) < 6:
+            return None
+        ys = [y for y, _ in self.kept]
+        mn = min(ys); self.mn = mn; H = int(round(max(ys) - mn)) + 541
+        M = np.zeros((H, 960, 3), np.uint8)
+        # every row of the picture from the frame that had it nearest its middle: frame edges (the hearts bar on top, the dimmed rows
+        # above the black bar below) never land in the picture, so no seams cut the corridors (run_105128 lost a path to one)
+        fr = sorted(((int(round(y - mn)), im) for y, im in self.kept), key=lambda t: t[0])
+        lo_r, hi_r = 75, 505                        # usable rows of a frame (below the hearts, above the bar)
+        mid = (lo_r + hi_r) // 2
+        for i, (y0, im) in enumerate(fr):
+            a = y0 + lo_r if i == 0 else (fr[i - 1][0] + y0) // 2 + mid
+            b = y0 + hi_r if i == len(fr) - 1 else (y0 + fr[i + 1][0]) // 2 + mid
+            a, b = max(a, y0 + lo_r, 0), min(b, y0 + hi_r, H)
+            if b > a:
+                M[a:b, 130:] = im[a - y0:b - y0, 130:]
+        if fr:   # the very top of the scroll (the boss's cloud): the top frame's own top rows
+            y0, im = fr[0]
+            M[y0:y0 + lo_r, 130:] = im[:lo_r, 130:]
+        return M
+
+
+def floor_masks(m):
+    hsv = cv2.cvtColor(m, cv2.COLOR_BGR2HSV)
+    S = hsv[..., 1].astype(int); V = hsv[..., 2].astype(int)
+    floor = ((V >= 115) & (S < 165)).astype(np.uint8) * 255
+    blob = ((S > 185) & (V > 140)).astype(np.uint8) * 255
+    floor = cv2.morphologyEx(floor, cv2.MORPH_OPEN, np.ones((4, 4), np.uint8))
+    return floor, blob
+
+
+def _thin_luts():
+    """Zhang-Suen deletion tables for both sub-steps, indexed by the 8 neighbours as bits (P2=1, P3=2, ... P9=128)."""
+    luts = []
+    for step in (0, 1):
+        lut = np.zeros(256, np.uint8)
+        for v in range(256):
+            P = [(v >> i) & 1 for i in range(8)]
+            B = sum(P); A = sum(1 for i in range(8) if P[i] == 0 and P[(i + 1) % 8] == 1)
+            P2, P4, P6, P8 = P[0], P[2], P[4], P[6]
+            c = (P2 * P4 * P6 == 0 and P4 * P6 * P8 == 0) if step == 0 else (P2 * P4 * P8 == 0 and P2 * P6 * P8 == 0)
+            lut[v] = 1 if (2 <= B <= 6 and A == 1 and c) else 0
+        luts.append(lut)
+    return luts
+
+
+_LUTS = _thin_luts()
+_NB = np.array([[128, 1, 2], [64, 0, 4], [32, 16, 8]], np.float32)
+
+
+def thin(img):
+    """Zhang-Suen thinning of a 0/1 image (table lookup: same result as the plain version, ~7x faster)."""
+    im = img.astype(np.uint8).copy()
+    while True:
+        ch = False
+        for step in (0, 1):
+            code = cv2.filter2D(im, cv2.CV_32F, _NB, borderType=cv2.BORDER_CONSTANT).astype(np.uint8)
+            d = (im == 1) & (_LUTS[step][code] == 1)
+            if d.any():
+                im[d] = 0; ch = True
+        if not ch:
+            return im
+
+
+def _nodes(blob, scale_min=2000):
+    """Fight spots = the big pink blobs; pieces of one blob (a label or a Pokemon cuts it up) are merged."""
+    dil = cv2.dilate(blob, np.ones((15, 15), np.uint8))
+    n, lab, st, cen = cv2.connectedComponentsWithStats((dil > 0).astype(np.uint8))
+    comps = [dict(lab=i, cx=float(cen[i][0]), cy=float(cen[i][1]), area=int(st[i, 4]), labs=[i]) for i in range(1, n) if st[i, 4] > 150]
+    merged = []
+    for c in sorted(comps, key=lambda c: -c['area']):
+        for m in merged:
+            if abs(m['cx'] - c['cx']) < 70 and abs(m['cy'] - c['cy']) < 60:
+                m['labs'].append(c['lab']); m['area'] += c['area']; break
+        else:
+            merged.append(c)
+    return lab, [m for m in merged if m['area'] >= scale_min]
+
+
+def analyse(pic, sizes=(2, 4, 4), tol=12, zone=22, fill=()):
+    """links[f][k] = sorted next-row indexes reachable from fight k of row f; cross = junction (x, y) where two fights' lines meet;
+    events = sprites on the lines. Returns None when the picture does not show a lair of the expected shape."""
+    s = 2 / 3                                  # 960-wide picture -> 640 wide
+    ms = cv2.resize(pic, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    floor, blob = floor_masks(ms)
+    F = cv2.morphologyEx(cv2.bitwise_or(floor, blob), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    F[:, :90] = 0
+    # a sprite stands ON a line, but its colours are no floor: the line broke at run_121837's berries (1A->2A lost). Floor under each.
+    for e in fill:
+        cv2.circle(F, (int(e[1]), int(e[2])), 18, 255, -1)
+    sk = thin(F > 0)
+    lab, nodes = _nodes(blob)
+    # berries are pink too: a blob far smaller than the fight clouds is no fight (run_224912: 2000 px vs ~8000)
+    if len(nodes) > 4:
+        med = float(np.median([c['area'] for c in nodes]))
+        nodes = [c for c in nodes if c['area'] >= 0.35 * med]
+    nodes.sort(key=lambda c: c['cy'])
+    # rows by y gap, top row (boss) first
+    rows, cur = [], []
+    for nd in nodes:
+        if cur and nd['cy'] - cur[-1]['cy'] > 80:
+            rows.append(cur); cur = []
+        cur.append(nd)
+    if cur:
+        rows.append(cur)
+    # two neighbouring fight spots can be one pink cloud (run_172527: the two Water spots): split such a blob along x into as many as the row lacks
+    want = [1] + list(sizes[::-1])
+    if len(rows) == len(want):
+        for ri, r in enumerate(rows):
+            # a row with one blob too many: a berries sprite (pink/red) near a row of clouds (run_220336: 3500 px vs ~9000), drop the small one
+            while len(r) > want[ri]:
+                small = min(r, key=lambda c: c['area'])
+                if small['area'] >= 0.6 * float(np.median([c['area'] for c in r if c is not small])):
+                    break
+                r.remove(small)
+            if len(r) < want[ri]:
+                # share the row's spots out by area: run_121837 had 3A+3B as one blob and 3C+3D as another (splitting only the
+                # biggest into three put a made-up spot in the haze and read 3B's type as Poison)
+                tot = float(sum(c['area'] for c in r))
+                raw = [want[ri] * c['area'] / tot for c in r]
+                cnt = [max(1, int(x)) for x in raw]
+                while sum(cnt) < want[ri]:
+                    i = max(range(len(r)), key=lambda i: raw[i] - cnt[i])
+                    cnt[i] += 1
+                while sum(cnt) > want[ri]:
+                    i = max((i for i in range(len(r)) if cnt[i] > 1), key=lambda i: cnt[i] - raw[i])
+                    cnt[i] -= 1
+                for big, k in [(c, n) for c, n in zip(list(r), cnt) if n > 1]:
+                    m = np.isin(lab, big['labs'])
+                    yy, xx = np.nonzero(m)
+                    if len(xx) < 400:
+                        continue
+                    k = min(k, 4)
+                    crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_MAX_ITER, 30, 0.5)
+                    _, lbl, cen = cv2.kmeans(xx.astype(np.float32).reshape(-1, 1), k, None, crit, 5, cv2.KMEANS_PP_CENTERS)
+                    nxt = int(lab.max()) + 1
+                    r.remove(big)
+                    for q in range(k):
+                        sel = lbl.ravel() == q
+                        lab[yy[sel], xx[sel]] = nxt + q
+                        r.append(dict(lab=nxt + q, cx=float(xx[sel].mean()), cy=float(yy[sel].mean()), area=int(sel.sum()), labs=[nxt + q]))
+    rows = [sorted(r, key=lambda c: c['cx']) for r in rows]
+    rows = rows[::-1]                           # bottom row first, the boss last
+    if rows and len(rows[-1]) == 1 and len(rows) == len(sizes) + 1:
+        pass
+    if [len(r) for r in rows[:len(sizes)]] != list(sizes) or len(rows) != len(sizes) + 1:
+        return dict(ok=False, why='rows %s' % [len(r) for r in rows])
+    for i, r in enumerate(rows):
+        for k, nd in enumerate(r):
+            nd['id'] = (i, k)
+    ids = {nd['id']: nd for r in rows for nd in r}
+    h, w = sk.shape
+    zmask = np.full((h, w), -1, np.int32); order = []
+    for nd in ids.values():
+        m = np.zeros((h, w), np.uint8)
+        for l in nd['labs']:
+            m[lab == l] = 1
+        zm = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (zone * 2 + 1, zone * 2 + 1)))
+        zmask[(zm > 0) & (zmask < 0)] = len(order); order.append(nd['id'])
+    ys, xs = np.nonzero(sk)
+    pix = set(zip(ys.tolist(), xs.tolist()))
+
+    def nbrs(p):
+        y, x = p
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if (dy or dx) and (y + dy, x + dx) in pix:
+                    yield (y + dy, x + dx)
+    links = [[[] for _ in range(sz)] for sz in sizes]
+    reach_up, targets = {}, set()
+    for zi, sid in enumerate(order):
+        if sid[0] >= len(sizes):
+            continue
+        seeds = [p for p in pix if zmask[p] == zi]
+        best, par = {}, {}
+        dq = deque()
+        for p in seeds:
+            best[p] = p[0]; par[p] = None; dq.append(p)
+        hit = {}
+        while dq:
+            q = dq.popleft(); mq = best[q]
+            for p in nbrs(q):
+                z = zmask[p]
+                if z >= 0 and z != zi:
+                    tid = order[z]
+                    if tid[0] == sid[0] + 1 and tid not in hit:
+                        hit[tid] = q
+                    continue
+                if z == zi or p[0] > mq + tol:
+                    continue
+                nm = min(mq, p[0])
+                if p not in best or nm < best[p]:
+                    best[p] = nm; par[p] = q; dq.append(p)
+        reach_up[sid] = set(best)
+        for tid in hit:
+            links[sid[0]][sid[1]].append(tid[1])
+            targets.add((sid, tid))
+    # the pixels of each line: reachable going up from the source AND going down from the target
+    reach_down = {}
+    for zi, tid in enumerate(order):
+        if tid[0] == 0:
+            continue
+        best = {}; dq = deque()
+        for p in pix:
+            if zmask[p] == zi:
+                best[p] = p[0]; dq.append(p)
+        while dq:
+            q = dq.popleft(); mq = best[q]
+            for p in nbrs(q):
+                if zmask[p] >= 0 or p[0] < mq - tol:
+                    continue
+                nm = max(mq, p[0])
+                if p not in best or nm > best[p]:
+                    best[p] = nm; dq.append(p)
+        reach_down[tid] = set(best)
+    paths = {(s_, t): reach_up[s_] & reach_down[t] for s_, t in targets}
+    # the last row of fights always leads to the boss
+    for k in range(len(links[-1])):
+        links[-1][k] = [0]
+    out_links = [[sorted(l) for l in r] for r in links]
+    # crossroads: a junction of the thinned floor, away from any fight, shared by the lines of two fights of one row
+    on_path = {}
+    for (sid, tid), px in paths.items():
+        for p in px:
+            if zmask[p] < 0:
+                on_path.setdefault(p, set()).add((sid, tid))
+    cross = []
+    for p in sorted(on_path):
+        srcs = {x[0] for x in on_path[p]}; tgts = {x[1] for x in on_path[p]}
+        # lines of several fights come in AND several paths go out; a point where two lines only meet at one fight is no crossroads
+        if len(srcs) >= 2 and len(tgts) >= 2 and sum(1 for _ in nbrs(p)) >= 3:
+            for c in cross:
+                if abs(c['y'] - p[0]) < 45 and abs(c['x'] - p[1]) < 45:
+                    c['sources'] |= srcs; break
+            else:
+                cross.append(dict(x=int(p[1]), y=int(p[0]), sources=set(srcs)))
+    cross = [c for c in cross if len({s_[0] for s_ in c['sources']}) == 1]
+    # one crossroads is a wide open spot: junctions of the thinned floor close together are the same one
+    merged = []
+    for c in sorted(cross, key=lambda c: -c['y']):
+        for m in merged:
+            if abs(m['y'] - c['y']) < 200 and abs(m['x'] - c['x']) < 130 and {x[0] for x in m['sources']} == {x[0] for x in c['sources']} and (m['sources'] == c['sources'] or abs(m['y'] - c['y']) < 130):
+                m['sources'] |= c['sources']; break
+        else:
+            merged.append(dict(c, sources=set(c['sources'])))
+    cross = [dict(x=c['x'], y=c['y'], sources=sorted(c['sources'])) for c in merged if len(c['sources']) >= 2]
+    # a crossroads fed by ONE fight (run_113852 2A, run_105128 2D): its lines to two or more next-row fights run together for a long
+    # stretch out of the fight before they split (a plain fork splits right at the fight's cloud: no shared stretch at all)
+    fed = {s_ for c in cross for s_ in c['sources']}
+    by_src = {}
+    for (sid, tid), px in paths.items():
+        by_src.setdefault(sid, {})[tid] = px
+    for sid, d in sorted(by_src.items()):
+        if sid in fed or len(d) < 2:
+            continue
+        nd = rows[sid[0]][sid[1]]
+        ts = sorted(d); tops = []
+        for i in range(len(ts)):
+            for j in range(i + 1, len(ts)):
+                sh = [p for p in d[ts[i]] & d[ts[j]] if zmask[p] < 0]
+                if len(sh) >= 60:
+                    top = min(sh)
+                    if nd['cy'] - top[0] >= 80:
+                        tops.append(top)
+        if tops:
+            y, x = max(tops)          # the first split going up from the fight
+            cross.append(dict(x=int(x), y=int(y), sources=[sid]))
+    centers = {(f, k): (nd['cx'] * 1.5, nd['cy'] * 1.5) for f, r in enumerate(rows[:len(sizes)]) for k, nd in enumerate(r)}
+    return dict(ok=True, links=out_links, cross=cross, rows=rows, paths=paths, pix=pix, ms=ms, sk=sk, centers=centers)
+
+
+def place(res, evs):
+    """Give every sprite to the line it stands on: [dict(kind, f, k, j)] with j = the path of the next row it leads to
+    (0 for the boss), or j = None for the line from a fight into its crossroads."""
+    rows, paths, pix, cross = res['rows'], res['paths'], res['pix'], res['cross']
+    out = []
+    pts = np.array(sorted(pix)) if pix else np.zeros((0, 2))
+    last = len(rows) - 2           # the last row of fights
+    for kind, x, y, sc in evs:
+        if y > rows[0][0]['cy'] + 30:
+            continue                # behind the first fights: the guide at the start
+        if y < min(n['cy'] for n in rows[last]) - 10:
+            # above the last fights the lines all run to the boss: the one whose straight line passes nearest (the lines converge, so the
+            # nearest spot by x alone picks the wrong one: run_105128 put the 3A and 3D berries on 3B and 3C)
+            bs = rows[-1][0]
+
+            def seg(n):
+                ax, ay, bx, by = n['cx'], n['cy'], bs['cx'], bs['cy']
+                t = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / max(1e-6, (bx - ax) ** 2 + (by - ay) ** 2)))
+                return np.hypot(x - (ax + t * (bx - ax)), y - (ay + t * (by - ay)))
+            k = min(range(len(rows[last])), key=lambda i: seg(rows[last][i]))
+            out.append(dict(kind=kind, f=last, k=k, j=0)); continue
+        if not len(pts):
+            continue
+        d = np.hypot(pts[:, 0] - y, pts[:, 1] - x); i = int(d.argmin())
+        if d[i] > 60:
+            continue
+        near = np.array(pts[i], float)
+        # the line(s) whose floor passes closest to the sprite; lines that only share the spot (a stretch both use) all count
+        dist = {}
+        for (sid, tid), px in paths.items():
+            if px:
+                arr = np.array(list(px), float)
+                dist[(sid, tid)] = float(np.hypot(arr[:, 0] - near[0], arr[:, 1] - near[1]).min())
+        if not dist:
+            continue
+        lo = min(dist.values())
+        if lo > 30:
+            continue
+        hits = [l for l, dd in dist.items() if dd <= lo + 2]
+        # past a crossroads (above it): the lines of all its fights share this stretch, so it is ONE sprite on the crossroads'
+        # line to the next row, not one per fight
+        ci = next((i for i, c in enumerate(cross) if y <= c['y'] + 5 and all(tuple(sid) in c['sources'] for sid, _ in hits)), None)
+        if ci is not None:
+            for tid in sorted({tid for _, tid in hits}):
+                ks = sorted({sid[1] for sid, t in hits if t == tid})
+                e = dict(kind=kind, f=hits[0][0][0], k=ks[0], j=tid[1], cross=ci, ks=ks)
+                if e not in out:
+                    out.append(e)
+            continue
+        for sid, tid in hits:
+            pre = any(tuple(sid) in c['sources'] and y > c['y'] + 5 for c in cross)
+            e = dict(kind=kind, f=sid[0], k=sid[1], j=None if pre else tid[1])
+            if e not in out:
+                out.append(e)
+    return out
+
+
+def read(st, lib=None):
+    """Everything readable from a finished Stitcher: dict(ok, links, cross, events) or dict(ok=False, why)."""
+    pic = st.picture()
+    if pic is None:
+        return dict(ok=False, why='too few frames')
+    evs = events(st.seen, st.mn)
+    # sprites the moving frames missed (near the boss the light is different and the camera passes quickly): searched once more
+    # on the whole picture, the scientist by its own pixels only, berries by their colours (run_113852: both missed)
+    for e in pic_events(pic):
+        if not any(e[0] == k and abs(e[1] - x) < 20 and abs(e[2] - y) < 20 for k, x, y, _ in evs):
+            evs.append(e)
+    res = analyse(pic, fill=evs)
+    if not res['ok']:
+        return res
+    bs = res['rows'][-1][0]
+    out = dict(ok=True, links=res['links'], cross=res['cross'], events=place(res, evs), raw_events=[(k, int(x), int(y)) for k, x, y, _ in evs],
+               # where each spot's cloud is in the stitched picture (960 wide): [row, path, x, y], the boss as row 3 (to read the type labels)
+               spots_xy=[[f, k, round(x), round(y)] for (f, k), (x, y) in sorted(res['centers'].items())] + [[3, 0, round(bs['cx'] * 1.5), round(bs['cy'] * 1.5)]])
+    from spots import crops
+    st.spot_crops = crops(st.kept, st.mn, res['centers'])
+    out['scores'] = {}
+    if lib is not None:
+        for (f, k), c in st.spot_crops.items():
+            out['scores'][(f, k)] = lib.scores(c)
+    return out
+
+
+_TPL = {}
+
+
+def _templates():
+    if not _TPL:
+        for f in sorted(os.listdir(os.path.join(HERE, 'templates'))):
+            k = f[:-4].split('_')[0]
+            if f.endswith('.png') and k in EVENTS:
+                t = cv2.imread(os.path.join(HERE, 'templates', f))
+                _TPL[f[:-4]] = (k, cv2.resize(t, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA))   # templates are 1920 wide
+    return _TPL
+
+
+TH = {'berries': 0.64, 'scientist': 0.68, 'backpacker': 0.66}
+
+
+def sprites(img):
+    """Event sprites in one 960x540 frame: [(kind, x, y, score)] (frame coordinates)."""
+    out = []
+    for name, (k, t) in _templates().items():
+        res = cv2.matchTemplate(img, t, cv2.TM_CCOEFF_NORMED)
+        res[:, :130] = 0
+        ys, xs = np.where(res > TH[k])
+        for y, x in zip(ys.tolist(), xs.tolist()):
+            out.append((k, x + t.shape[1] / 2, y + t.shape[0] / 2, float(res[y, x])))
+    return out
+
+
+_MASK = {}
+
+
+def _mask(name, t):
+    """The template's own pixels (not its background floor), for a masked match."""
+    if name not in _MASK:
+        b = np.concatenate([t[0], t[-1], t[:, 0], t[:, -1]]).astype(int)
+        m = (np.abs(t.astype(int) - np.median(b, 0)).sum(2) > 45).astype(np.uint8)
+        m = cv2.dilate(m, np.ones((3, 3), np.uint8))
+        _MASK[name] = cv2.merge([m, m, m]) * 255
+    return _MASK[name]
+
+
+def pic_events(pic):
+    """Scientists and berries on the stitched picture: [(kind, x, y, score)] scaled by 2/3 like events()."""
+    out = []
+    for name, (k, t) in _templates().items():
+        if k != 'scientist':
+            continue
+        r = cv2.matchTemplate(pic, t, cv2.TM_CCOEFF_NORMED, mask=_mask(name, t))
+        r = np.nan_to_num(r, nan=0, posinf=0, neginf=0); r[:, :130] = 0
+        for _ in range(6):
+            y, x = np.unravel_index(int(r.argmax()), r.shape); sc = float(r[y, x])
+            if sc < 0.72:
+                break
+            out.append((k, (x + t.shape[1] / 2) * 2 / 3, (y + t.shape[0] / 2) * 2 / 3, sc))
+            r[max(0, y - 20):y + 20, max(0, x - 20):x + 20] = 0
+    # berries: a small cluster with yellow, green AND blue berries in it (nothing else on the map has all three)
+    hsv = cv2.cvtColor(pic, cv2.COLOR_BGR2HSV)
+    H = hsv[..., 0].astype(int); S = hsv[..., 1].astype(int); V = hsv[..., 2].astype(int)
+    ok = (S > 70) & (V > 110)
+    ms = [cv2.morphologyEx((ok & (H >= a) & (H < b)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8)) for a, b in ((18, 35), (35, 85), (90, 125))]
+    ms[0][:, :130] = 0
+    n, lab, st, cen = cv2.connectedComponentsWithStats(cv2.dilate(ms[0] | ms[1] | ms[2], np.ones((9, 9), np.uint8)))
+    for i in range(1, n):
+        x, y, w, h, _ = st[i]
+        if 14 <= w <= 50 and 10 <= h <= 40 and x >= 130:
+            sl = (slice(y, y + h), slice(x, x + w))
+            if all(int(m[sl][lab[sl] == i].sum()) >= 6 for m in ms):
+                out.append(('berries', cen[i][0] * 2 / 3, cen[i][1] * 2 / 3, 0.7))
+    return out
+
+
+def events(seen, mn, d=22, min_hits=2):
+    """Cluster sprite sightings: [(kind, x, y)] in the picture's coordinates (960 wide), then scaled by 2/3 like analyse()."""
+    out = []
+    for k, x, y, sc in sorted(seen, key=lambda s: -s[3]):
+        y -= mn
+        for c in out:
+            if c['k'] == k and abs(c['x'] - x) < d and abs(c['y'] - y) < d:
+                c['n'] += 1; break
+        else:
+            out.append(dict(k=k, x=x, y=y, n=1, sc=sc))
+    return [(c['k'], c['x'] * 2 / 3, c['y'] * 2 / 3, c['sc']) for c in out if c['n'] >= min_hits]

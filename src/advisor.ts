@@ -1,0 +1,911 @@
+import { basePP, canSleep, displayName, hit, isSpread, maxMoveFor, statsAt, typeMult, withStages, DYNAMAX_HP, multLabel } from './calc';
+import { withItem, ITEM_BY_NAME, POOL_NAMES } from './items';
+import { HP_FRAC, LIVES, isFilled, type RouteEvent, type RouteOption, type RouteStage, type DexData, type HpState, type Member, type Mon, type Move, type NextInfo, type Stages, type Status, type TypeName } from './types';
+
+/** What the rest of the run looks like from where you stand. */
+export interface Plan {
+  boss: Mon;
+  /** the next regular opponent, if anything is known about it */
+  next?: NextInfo;
+  /** true when the next fight is the final boss itself */
+  legendNext?: boolean;
+  /** teammates besides you, and how many of them are people rather than the CPU */
+  allies: number;
+  humans: number;
+  /** hearts left for the whole run (4 at the start; every faint costs one, and they never come back) */
+  hearts?: number;
+  /** regular fights still to come after the one in view (the next one included when looking from the After tab); the run is planned as if every fight is won */
+  fightsLeft?: number;
+}
+
+/** Turns of a typical fight, used to judge whether PP will last. */
+export const FIGHT_TURNS = 5;
+/** Turns a boss fight can take (the run ends at turn 10): the PP to keep back for it. */
+export const BOSS_TURNS = 8;
+/** How likely the shockwave is to wipe stat changes before a setup move pays off (estimates: the legendary does it more). */
+export const WIPE_KEEP = { regular: 0.85, boss: 0.6 };
+/** How much of a 0 to 1 HP shortfall counts against a Pokémon, by hearts left: fainting revives at full HP but costs a heart. */
+export const hpWeight = (hearts?: number) => (hearts == null ? 0.6 : hearts <= 1 ? 0.9 : hearts === 2 ? 0.75 : hearts === 3 ? 0.6 : 0.5);
+/** How much a status condition holds a Pokémon back over the rest of the run (until berries cure it). */
+export const STATUS_FACTOR: Record<Status, number> = { brn: 0.85, par: 0.85, psn: 0.9, slp: 0.75, frz: 0.75 };
+export const statusFactor = (st?: Status | null) => (st ? STATUS_FACTOR[st] : 1);
+/** Moves aimed at a Pressure Pokémon cost 2 PP instead of 1 (moves on yourself or your side are unaffected). */
+const SELF_TARGETS = ['user', 'users-field', 'user-and-allies', 'ally', 'user-or-ally', 'entire-field'];
+export const ppCostVs = (foe: Mon | null | undefined, mv: Move) => (foe?.ability === 'Pressure' && (!SELF_TARGETS.includes(mv.target) || mv.name === 'Imprison' || mv.name === 'Snatch') ? 2 : 1);
+export const hpFactor = (hp: number, hearts?: number) => (hp <= 0 ? 0.1 : 1 - hpWeight(hearts) * (1 - hp));
+
+/** Who a matchup is judged for. `cpu` = a computer teammate: it never Dynamaxes and does not plan support moves. */
+export type Ctx = { allies: number; humans: number; cpu?: boolean };
+
+export interface SupportOption { move: string; label: string; k: number; why: string }
+
+/** Moves that take two turns: charge first (Solar Beam, Dive…), or recharge after (Hyper Beam). */
+/** Moves that hit first and then make you rest a turn (the rest costs no PP and no move). */
+/** Moves that fail unless something is true. In a normal turn they are worth nothing until it is (their Max Move works anyway). */
+export function failsNow(n: string, c: { terrain?: string | null; foeStatus?: Status | null; turn?: number; myTypes?: string[]; foeTypes?: string[] }): string | null {
+  switch (n) {
+    case 'Steel Roller': return c.terrain ? null : 'fails: no terrain on the field';
+    case 'Dream Eater': return c.foeStatus === 'slp' ? null : 'fails: the foe is not asleep';
+    case 'Belch': return 'fails: you have not eaten a Berry';
+    case 'Last Resort': return 'fails until you have used every other move';
+    case 'Poltergeist': return 'fails: the foe holds no item';
+    case 'Spit Up': case 'Swallow': return 'fails: nothing stockpiled';
+    case 'Natural Gift': case 'Fling': return 'fails: no held item';
+    case 'Fake Out': case 'First Impression': return (c.turn ?? 1) <= 1 ? null : 'only works on your first turn out';
+    case 'Synchronoise': return c.myTypes && c.foeTypes && c.myTypes.some((t) => c.foeTypes!.includes(t)) ? null : 'fails: the foe shares no type with you';
+  }
+  return null;
+}
+export const RECHARGE = new Set(['Hyper Beam', 'Giga Impact']);
+export const TWO_TURN = new Set(['Solar Beam', 'Skull Bash', 'Sky Attack', 'Meteor Beam', 'Hyper Beam', 'Giga Impact', 'Dive', 'Dig', 'Fly', 'Bounce', 'Solar Blade', 'Phantom Force', 'Shadow Force', 'Razor Wind', 'Sky Drop']);
+/** Two-turn moves that hide the user on the first turn, so the foe's attack that turn misses. */
+const SEMI_INVULNERABLE = new Set(['Dive', 'Dig', 'Fly', 'Bounce', 'Phantom Force', 'Shadow Force']);
+const twoTurnLabel = (n: string) => (['Hyper Beam', 'Giga Impact'].includes(n) ? 'two-turn move: you lose the next turn recharging' : SEMI_INVULNERABLE.has(n) ? 'two-turn move: you hide this turn and hit next turn' : 'two-turn move: charges this turn, hits next turn');
+const sigmoid = (x: number) => 100 / (1 + Math.exp(-x));
+const mean = (a: number[]) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
+
+export class Advisor {
+  private mc = new Map<string, number>();
+  private gc = new Map<string, number>();
+  private moveMap: Map<string, Move>;
+  private byId: Map<string, Mon>;
+  readonly pool: Mon[];
+
+  constructor(readonly d: DexData) {
+    this.moveMap = new Map(Object.entries(d.moves));
+    this.byId = new Map([...d.rentals, ...d.bosses].map((m) => [m.id, m]));
+    this.pool = d.rentals;
+  }
+  /** Ditto copies the foe it faces (types, moves, stats other than HP, ability), so judge it as that. */
+  tf(me: Mon, foe: Mon): Mon {
+    if (me.ability !== 'Imposter') return me;
+    return { ...foe, id: me.id, name: me.name, form: me.form, gmax: false, level: me.level, boss: false, stats: [me.stats[0], ...foe.stats.slice(1)] as Mon['stats'] };
+  }
+  mon = (id: string | null | undefined) => (id ? this.byId.get(id) : undefined);
+  move = (n: string) => this.moveMap.get(n)!;
+  damaging(m: Mon) { return m.moves.map(this.move).filter((x) => x && x.cat !== 'status'); }
+
+  // ---------------------------------------------------------------- single moves
+  /** How much a damaging move is worth in a normal turn, as a fraction of the foe's HP (accuracy and drawbacks included). */
+  attackValue(me: Mon, mv: Move, foe: Mon, asMax = false, now?: { terrain?: string | null; foeStatus?: Status | null; turn?: number }) {
+    const h = hit(this.d, me, mv, foe, { asMax });
+    let v = h.frac * (asMax ? 1 : Math.min(1, ((mv.acc ?? 100) / 100) * (me.accMult ?? 1)));
+    if (!asMax && TWO_TURN.has(mv.name)) v *= SEMI_INVULNERABLE.has(mv.name) ? 0.65 : 0.55;
+    if (!asMax && failsNow(mv.name, { turn: 2, ...now, myTypes: me.types, foeTypes: foe.types })) v = 0;
+    if (!asMax && mv.name === 'Sucker Punch') v *= 0.8;
+    return { v, h };
+  }
+  /** Spread moves from the foe that would hit your whole team. */
+  foeSpread(foe: Mon) { return this.damaging(foe).filter(isSpread); }
+
+  // ---------------------------------------------------------------- support moves
+  supportOptions(me: Mon, foe: Mon | null, c: { allies: number; humans: number; turn?: number; myHp?: number; lowestAllyHp?: number; stages?: Stages; foeStages?: Stages; foeStatus?: Status | null; turnsLeft?: number }): SupportOption[] {
+    const out: SupportOption[] = [];
+    if (me.noStatus) return out; // Assault Vest
+    const turn = c.turn ?? 1, myHp = c.myHp ?? 1, ally = c.lowestAllyHp ?? 1;
+    // The foe's shockwave wipes your stat changes and its own drops, so setup and debuffs are worth less (most of all against the legendary).
+    const keep = foe?.boss ? WIPE_KEEP.boss : WIPE_KEEP.regular;
+    const wipeNote = foe?.boss ? ' (the boss can wipe stat changes)' : '';
+    const up = Math.max(c.stages?.atk ?? 0, c.stages?.spa ?? 0), bulk = Math.max(c.stages?.def ?? 0, c.stages?.spd ?? 0);
+    const foeDown = Math.min(c.foeStages?.def ?? 0, c.foeStages?.spd ?? 0);
+    const spread = foe ? this.foeSpread(foe).length > 0 : false;
+    const physFoe = foe ? this.damaging(foe).filter((m) => m.cat === 'physical').length : 0;
+    const specFoe = foe ? this.damaging(foe).filter((m) => m.cat === 'special').length : 0;
+    for (const n of me.moves) {
+      const m = this.move(n);
+      if (!m || m.cat !== 'status') continue;
+      const acc = (m.acc ?? 100) / 100;
+      const add = (k: number, label: string, why: string) => k > 0.02 && out.push({ move: n, label, k: Math.min(1, k), why });
+      const stat = m.stat ?? [];
+      const drops = (s: string[]) => stat.some(([x, c]) => s.includes(x) && c < 0);
+      const rises = (s: string[]) => stat.some(([x, c]) => s.includes(x) && c > 0);
+      switch (n) {
+        case 'Wide Guard': add(spread ? 0.5 + 0.15 * c.allies : 0, 'Wide Guard', spread ? 'blocks the foe’s spread attacks for the whole team' : ''); continue;
+        case 'Helping Hand': add(c.allies ? 0.3 + 0.1 * c.humans : 0, 'Helping Hand', 'boosts an ally’s next attack by 50%'); continue;
+        case 'Follow Me': case 'Rage Powder': add(c.allies ? 0.25 : 0, 'Redirect', 'pulls single-target attacks onto you'); continue;
+        case 'Light Screen': add(0.2 + 0.1 * c.allies + (specFoe >= 2 ? 0.15 : 0), 'Light Screen', 'halves special damage to your team'); continue;
+        case 'Reflect': add(0.2 + 0.1 * c.allies + (physFoe >= 2 ? 0.15 : 0), 'Reflect', 'halves physical damage to your team'); continue;
+        case 'Aurora Veil': add(0.1, 'Aurora Veil', 'needs hail to work'); continue;
+        case 'Tailwind': add(0.2 + 0.1 * c.allies, 'Tailwind', 'doubles your team’s Speed'); continue;
+        case 'Heal Pulse': case 'Floral Healing': add(c.allies ? 0.6 * (1 - ally) : 0, 'Heal an ally', 'restores half of an ally’s HP'); continue;
+        case 'Life Dew': add(0.45 * (1 - Math.min(myHp, ally)), 'Heal the team', 'heals you and your allies a little'); continue;
+        case 'Aromatherapy': add(0.1, 'Cure status', 'cures the team’s status conditions'); continue;
+        case 'Haze': add(0.1, 'Haze', 'wipes all stat changes'); continue;
+        case 'Coaching': add(c.allies ? (0.25 + 0.1 * c.humans) * keep : 0, 'Coaching', 'raises your team’s Attack and Defense' + wipeNote); continue;
+        case 'Howl': add((0.2 + 0.1 * c.allies) * keep, 'Howl', 'raises your team’s Attack' + wipeNote); continue;
+        case 'Instruct': add(c.humans ? 0.25 : 0, 'Instruct', 'lets an ally attack twice'); continue;
+        case 'Taunt': case 'Disable': case 'Torment': case 'Encore': case 'Gastro Acid': add(0, '', ''); continue;
+        case 'Endure': case 'Substitute': case 'Magic Coat': add(0.1, 'Defensive', 'a defensive stall'); continue;
+        case 'Yawn': if (foe && canSleep(foe)) add(0.5, 'Sleep', 'puts the foe to sleep a turn later'); continue;
+        default:
+      }
+      // a foe that already has a status condition can't get another
+      if (c.foeStatus && ['sleep', 'paralysis', 'burn', 'poison'].includes(m.ail ?? '')) continue;
+      if (m.ail === 'sleep') { if (foe && !canSleep(foe)) continue; add(0.75 * acc, 'Sleep', `puts the foe to sleep (${Math.round(acc * 100)}% accurate)`); continue; }
+      if (m.ail === 'paralysis') { add(0.45 * acc, 'Paralysis', 'paralyzes the foe so it loses turns and speed'); continue; }
+      if (m.ail === 'burn') { add(physFoe >= 2 ? 0.45 * acc : 0.25 * acc, 'Burn', 'burns the foe, cutting its physical attacks'); continue; }
+      if (m.ail === 'poison') { add(0.3 * acc, 'Poison', 'poisons the foe'); continue; }
+      if (m.ail === 'confusion') { add(0.2 * acc, 'Confuse', 'confuses the foe'); continue; }
+      if (m.heal && m.target === 'user') { add(0.5 * (1 - myHp) + 0.05, 'Recover', 'heals you'); continue; }
+      if (['Recover', 'Milk Drink', 'Synthesis', 'Shore Up', 'Strength Sap', 'Roost', 'Slack Off', 'Soft-Boiled', 'Moonlight', 'Morning Sun', 'Wish'].includes(n)) { add(myHp < 0.5 ? 0.9 * (1 - myHp) + 0.2 : 0.5 * (1 - myHp) + 0.05, 'Recover', 'heals you (a faint costs a heart)'); continue; }
+      if (['Aqua Ring', 'Ingrain'].includes(n)) { add(0.2 * (1 - myHp) + 0.05, 'Recover', 'heals a little every turn'); continue; }
+      if (m.target === 'selected-pokemon' || m.target === 'all-opponents') {
+        if (drops(['defense', 'special-defense', 'def'])) { add(0.45 * acc * keep * (foeDown <= -2 ? 0.3 : 1), 'Lower defense', 'makes the foe take more damage' + wipeNote); continue; }
+        if (drops(['attack', 'special-attack'])) { add(0.35 * acc * keep, 'Lower offense', 'makes the foe hit softer' + wipeNote); continue; }
+        if (drops(['speed'])) { add(0.1 * acc * keep, 'Lower speed', 'slows the foe'); continue; }
+      }
+      if (m.target === 'user') {
+        const off = rises(['attack', 'special-attack']);
+        if (off) {
+          // worth it when the fight lasts: a boost of g (x2 for +2) pays (g-1) of an attack on each later turn, and costs this turn's attack.
+          // Swords Dance on turn 1 of a 5-turn fight: (2-1) x 4 x 0.85 = 3.4 attacks' worth for the 1 given up.
+          const gain = Math.max(0, ...stat.filter(([x, c2]) => ['attack', 'special-attack'].includes(x) && c2 > 0).map(([, c2]) => c2));
+          const sm = (st: number) => (st >= 0 ? (2 + st) / 2 : 2 / (2 - st));
+          const g = sm(Math.min(6, up + gain)) / sm(up);
+          const later = Math.max(0, (c.turnsLeft ?? (turn <= 4 ? 3 : 1)) - 1);
+          const k = (g - 1) * later * keep * 0.7;   // x0.7: the team may finish it sooner
+          add(Math.min(1.4, k), 'Set up', (up >= 2 ? `already +${up}; ` : '') + `raises your offense ×${g.toFixed(1)} for the ~${later} turn${later === 1 ? '' : 's'} left` + wipeNote);
+          continue;
+        }
+        if (rises(['defense', 'special-defense'])) { add(0.3 * keep * (bulk >= 2 ? 0.4 : 1), 'Bulk up', 'raises your bulk' + wipeNote); continue; }
+        if (rises(['speed'])) { add(0.15 * keep, 'Speed up', 'raises your Speed'); continue; }
+      }
+      if (['Sunny Day', 'Rain Dance', 'Sandstorm', 'Electric Terrain', 'Grassy Terrain', 'Gravity', 'Trick Room', 'Magic Room', 'Wonder Room'].includes(n)) { add(0.1, 'Field', 'changes the field'); continue; }
+      add(0.05, 'Utility', m.effect.slice(0, 70));
+    }
+    return out.sort((a, b) => b.k - a.k);
+  }
+
+  // ---------------------------------------------------------------- matchups
+  /** How well `me` does against `foe` over a fight, 0 to 100 (50 is even). Offense is a mix of normal and Max Moves; danger is the foe's Max Moves landing on you. */
+  matchup(me: Mon, foe: Mon, c: Ctx = { allies: 0, humans: 0 }, pp?: number[] | null): number {
+    me = this.tf(me, foe);
+    const ppKey = pp ? pp.join(',') : '';
+    const key = `${me.id}|${me.item ?? ''}|${foe.id}|${c.allies}|${c.humans}|${c.cpu ? 1 : 0}|${ppKey}`;
+    const got = this.mc.get(key);
+    if (got !== undefined) return got;
+    const off = this.offense(me, foe, pp, !!c.cpu) * (me.lock ? 0.88 : 1);
+    const dh = this.damaging(foe).map((mv) => hit(this.d, foe, mv, me, { asMax: true }));
+    const dm = dh.map((h) => h.frac);
+    let danger = dm.length ? 0.5 * mean(dm) + 0.5 * Math.max(...dm) : 0.3;
+    if (me.sash && dm.length && Math.max(...dm) >= 1) danger *= 0.75;
+    // Survivability, on top of the damage race: a Pokémon that the foe's best Max Move takes down in two or three hits (or that is
+    // hit super effectively by the foe's own type) costs a heart long before it has done its share, whatever its attacks do.
+    let surv = 0;
+    if (dm.length && !(this.mon(me.id)?.name === 'Ditto')) { // a Ditto copies the foe, so it trades evenly with it
+      const worst = Math.max(...dm), tko = 1 / Math.max(worst, 0.05);
+      surv = 0.35 * Math.max(0, FIGHT_TURNS - tko);
+      if (dh.some((h) => h.mult >= 2 && h.stab)) surv += 0.3;
+      if (worst >= 0.4 && statsAt(foe)[5] >= statsAt(me)[5]) surv += 0.15;
+      // hitting back as hard as it hits (a mirror match, an even trade) leaves the damage race to decide; the penalty is for being outgunned
+      if (off >= 0.8 * worst) surv *= 0.3;
+    }
+    // a CPU teammate picks its own moves and never Dynamaxes, so it earns no credit for planned support moves
+    const sup = c.cpu ? [] : this.supportOptions(me, foe, c);
+    const bonus = 0.4 * (sup[0]?.k ?? 0) + 0.15 * (sup[1]?.k ?? 0);
+    const faster = statsAt(me)[5] > statsAt(foe)[5] ? 0.1 : 0;
+    const score = sigmoid(Math.log2((off + 0.05) / (danger + 0.05)) * 1.1 + faster + bonus - surv);
+    this.mc.set(key, score);
+    return score;
+  }
+  /**
+   * Damage output over a fight, as a fraction of the foe's HP per turn: a mix of normal moves and Max Moves.
+   * With `pp`, turns are spent on the best moves only while they have PP left (Max Moves use the same PP), then on weaker ones, then Struggle.
+   */
+  offense(me: Mon, foe: Mon, pp?: number[] | null, noMax = false) {
+    // Max Moves only count for someone who can Dynamax (CPUs never do)
+    const wm = noMax ? 0 : 0.35, wn = 1 - wm;
+    const rows = me.moves.map((n, i) => ({ mv: this.move(n), i })).filter((x) => x.mv && x.mv.cat !== 'status').map(({ mv, i }) => {
+      const vn = this.attackValue(me, mv, foe).v, vm = this.attackValue(me, mv, foe, true).v;
+      // against Pressure each use costs 2 PP, so the same PP buys half as many turns
+      return { vn, vm, v: wn * vn + wm * vm, left: pp ? Math.ceil(Math.max(0, pp[i] ?? mv.pp) / ppCostVs(foe, mv)) : Infinity };
+    });
+    if (!rows.length) return 0;
+    if (!pp) return wn * Math.max(...rows.map((r) => r.vn)) + wm * Math.max(...rows.map((r) => r.vm));
+    rows.sort((a, b) => b.v - a.v);
+    if (me.leppa) { const dry = rows.find((r) => r.left < FIGHT_TURNS); if (dry) dry.left += 10; }
+    let turns = FIGHT_TURNS, sum = 0;
+    for (const r of rows) { const t = Math.min(turns, r.left); sum += t * r.v; turns -= t; if (!turns) break; }
+    sum += turns * 0.02; // Struggle
+    // the ideal (every turn on the best move) is the same blend the full-PP path uses
+    const ideal = wn * Math.max(...rows.map((r) => r.vn)) + wm * Math.max(...rows.map((r) => r.vm));
+    return Math.min(ideal, sum / FIGHT_TURNS);
+  }
+  /** PP left for each move: the stored list, or full PP. */
+  ppOf(m: Mon, pp?: number[] | null) { const b = basePP(m, this.d.moves); return pp ? b.map((x, i) => Math.min(x, Math.max(0, pp[i] ?? x))) : b; }
+  /** A rough PP list for a teammate whose moves you can't see: one PP per turn, spread over its attacks. */
+  guessPP(m: Mon, turns: number) {
+    const b = basePP(m, this.d.moves);
+    const atk = m.moves.map((n, i) => (this.move(n)?.cat !== 'status' ? i : -1)).filter((i) => i >= 0);
+    if (!turns || !atk.length) return b;
+    // people lean on whichever attack is usually best: spend the turns in proportion to that, spilling over once a move runs dry
+    const sh = this.bestShare(m);
+    const w = atk.map((i) => 0.1 + (sh.get(m.moves[i]) ?? 0));
+    const tot = w.reduce((a, x) => a + x, 0);
+    const out = b.slice();
+    let rest = turns;
+    for (let round = 0; round < 3 && rest > 0.5; round++) {
+      let spent = 0;
+      atk.forEach((i, j) => { const u = Math.min(out[i], (rest * w[j]) / tot); out[i] -= u; spent += u; });
+      rest -= spent;
+    }
+    return out.map((x) => Math.max(0, Math.round(x)));
+  }
+  /** PP used up by one fight: FIGHT_TURNS turns on the hardest-hitting attacks, best first. */
+  spendFight(m: Mon, pp: number[]) {
+    const out = pp.slice();
+    const order = m.moves.map((n, i) => ({ i, mv: this.move(n) })).filter((x) => x.mv && x.mv.cat !== 'status')
+      .map((x) => ({ i: x.i, p: (x.mv.power || 60) * (m.types.includes(x.mv.type) ? 1.5 : 1) * ((x.mv.acc ?? 100) / 100) }))
+      .sort((a, b) => b.p - a.p);
+    let t = FIGHT_TURNS;
+    for (const o of order) { const u = Math.min(t, out[o.i]); out[o.i] -= u; t -= u; if (!t) break; }
+    return out;
+  }
+  private bs = new Map<string, Map<string, number>>();
+  /** Which of its attacks is the best one against what a regular fight may bring: the share of possible opponents each move is best against. */
+  bestShare(me: Mon): Map<string, number> {
+    const key = `${me.id}|${me.item ?? ''}`;
+    let got = this.bs.get(key);
+    if (got) return got;
+    const cnt = new Map<string, number>();
+    const mvs = this.damaging(me);
+    let tot = 0;
+    for (const f of this.pool) {
+      if (f.id === me.id) continue;
+      let best: string | null = null, bv = 0;
+      for (const mv of mvs) { const v = this.attackValue(me, mv, f).v; if (v > bv) { bv = v; best = mv.name; } }
+      if (best) { cnt.set(best, (cnt.get(best) ?? 0) + 1); tot++; }
+    }
+    got = new Map([...cnt].map(([n, c]) => [n, c / Math.max(1, tot)]));
+    this.bs.set(key, got);
+    return got;
+  }
+  typePool(t: TypeName) { return this.pool.filter((m) => m.types.includes(t)); }
+  matchVsType(me: Mon, t: TypeName, c: Ctx, pp?: number[] | null) {
+    const p = this.typePool(t);
+    return p.length ? mean(p.map((f) => this.matchup(me, f, c, pp))) : 50;
+  }
+  private bp = new Map<string, number[]>();
+  /**
+   * How it does against the legendary, as a percentile of every rental (0-100). Against a boss the plain matchup is close to 0 for
+   * almost everyone (the boss has far more HP), so its small differences were swamped by the regular-fight score; ranking against the
+   * other rentals keeps a real advantage (Dark vs Ghost) visible.
+   */
+  bossScore(me: Mon, boss: Mon, c: Ctx, pp?: number[] | null): number {
+    const key = `${boss.id}|${c.allies}|${c.humans}|${c.cpu ? 1 : 0}`;
+    let pool = this.bp.get(key);
+    if (!pool) {
+      pool = this.pool.filter((m) => m.id !== boss.id).map((m) => this.matchup(m, boss, c)).sort((a, b) => a - b);
+      this.bp.set(key, pool);
+    }
+    const v = this.matchup(me, boss, c, pp);
+    let lo = 0;
+    while (lo < pool.length && pool[lo] < v) lo++;
+    let hi = lo;
+    while (hi < pool.length && pool[hi] <= v) hi++;
+    return (100 * (lo + hi) / 2) / Math.max(1, pool.length);
+  }
+  /** The average over everything it might meet in the three regular fights. */
+  generic(me: Mon, c: Ctx = { allies: 0, humans: 0 }): number {
+    const key = `${me.id}|${me.item ?? ''}|${c.allies}|${c.humans}|${c.cpu ? 1 : 0}`;
+    const got = this.gc.get(key);
+    if (got !== undefined) return got;
+    const v = mean(this.pool.filter((f) => f.id !== me.id).map((f) => this.matchup(me, f, c)));
+    this.gc.set(key, v);
+    return v;
+  }
+  /** Share of possible opponents it is ahead against. */
+  ahead(me: Mon, c: Ctx = { allies: 0, humans: 0 }) {
+    const p = this.pool.filter((f) => f.id !== me.id);
+    return p.filter((f) => this.matchup(me, f, c) >= 55).length / p.length;
+  }
+
+  // ---------------------------------------------------------------- planning
+  weights(plan: Plan) {
+    if (plan.legendNext) return { boss: 1, next: 0, gen: 0 }; // only the legendary is left: nothing else counts
+    if (plan.next?.mon) return { boss: 0.35, next: 0.4, gen: 0.25 };
+    if (plan.next?.type) return { boss: 0.35, next: 0.25, gen: 0.4 };
+    return { boss: 0.4, next: 0, gen: 0.6 };
+  }
+  /** Overall worth of a Pokémon for what is still to come, scaled by how healthy it is. */
+  value(me: Mon, hp: number, plan: Plan, pp?: number[] | null) {
+    const c = { allies: plan.allies, humans: plan.humans };
+    const w = this.weights(plan);
+    let next = 0;
+    if (w.next) {
+      const nm = this.mon(plan.next?.mon);
+      next = nm ? this.matchup(me, nm, c, pp) : plan.next?.type ? this.matchVsType(me, plan.next.type, c) : 0;
+    }
+    // PP for the boss: what is left after the regular fights still to come
+    let bossPP = pp ?? null;
+    if (pp && !plan.legendNext) for (let k = 0; k < Math.max(1, plan.fightsLeft ?? 1); k++) bossPP = this.spendFight(me, bossPP!);
+    const raw = w.boss * this.bossScore(me, plan.boss, c, bossPP) + w.next * next + w.gen * this.generic(me, c);
+    return raw * hpFactor(hp, plan.hearts);
+  }
+
+  /** Rank the Pokémon on offer at the start of the run. */
+  rankPicks(ids: string[], plan: Plan) {
+    const c = { allies: plan.allies, humans: plan.humans };
+    const rows = ids.map((id) => {
+      const m = this.mon(id)!;
+      return { id, mon: m, value: this.value(m, 1, plan), reasons: this.explain(m, plan), ahead: this.ahead(m, c) };
+    });
+    return rows.sort((a, b) => b.value - a.value);
+  }
+
+  /** Short reasons for a Pokémon's standing against the plan. */
+  explain(me: Mon, plan: Plan): string[] {
+    me = this.tf(me, plan.boss);
+    const c = { allies: plan.allies, humans: plan.humans };
+    const r: string[] = [];
+    const boss = plan.boss;
+    let best: { n: string; h: ReturnType<typeof hit> } | null = null;
+    for (const mv of this.damaging(me)) {
+      const h = hit(this.d, me, mv, boss);
+      if (!best || h.frac * ((mv.acc ?? 100) / 100) > best.h.frac * ((this.move(best.n).acc ?? 100) / 100)) best = { n: mv.name, h };
+    }
+    if (best) {
+      if (best.h.immune) r.push(`${best.n} does nothing to ${boss.name} (${best.h.immune})`);
+      else if (best.h.mult >= 2) r.push(`${best.n} hits ${boss.name} ${multLabel(best.h.mult)}${best.h.stab ? ' with STAB' : ''}`);
+      else if (best.h.mult < 1) r.push(`its best attack on ${boss.name} is resisted`);
+      else r.push(`${best.n} is its best answer to ${boss.name}`);
+    }
+    const bm = this.damaging(boss);
+    const weak = bm.filter((mv) => hit(this.d, boss, mv, me, { asMax: true }).mult >= 2);
+    const res = bm.filter((mv) => hit(this.d, boss, mv, me, { asMax: true }).mult < 1);
+    if (weak.length) r.push(`${weak.map((m) => m.name).join(' and ')} hit${weak.length > 1 ? '' : 's'} it super effectively`);
+    else if (res.length) r.push(`it resists ${res.map((m) => m.name).join(' and ')}`);
+    const sup = this.supportOptions(me, boss, c);
+    if (sup[0] && sup[0].k >= 0.4) r.push(`${sup[0].move}: ${sup[0].why}`);
+    const sp = statsAt(me)[5], bs = statsAt(boss)[5];
+    if (sp > bs) r.push(`outspeeds ${boss.name}`);
+    const pct = Math.round(this.ahead(me, c) * 100);
+    r.push(pct >= 55 ? `good against about ${pct}% of the den's other foes` : `good against only about ${pct}% of the den's other foes`);
+    return r.slice(0, 4);
+  }
+
+  // ---------------------------------------------------------------- swaps: claiming a defeated Pokémon, scientist trades
+  /**
+   * Compares, for each person on the team, keeping their Pokémon against taking `cand` instead (the caught Pokémon arrives with full HP).
+   * `claim` lets one person take the defeated Pokémon; a `scientist` offer is judged for each person on their own.
+   */
+  adviseSwap(candId: string, team: Member[], plan: Plan, source: 'claim' | 'scientist') {
+    const cand = this.mon(candId)!;
+    const vc = this.value(cand, 1, plan, this.ppOf(cand));
+    const rows = team.filter((m) => m.mon).map((m) => {
+      const cur = withItem(this.mon(m.mon)!, m.item);
+      const pp = this.memberPP(m);
+      const cv = this.value(cur, HP_FRAC[m.hp], plan, pp) * statusFactor(m.status);
+      const why = this.swapWhy(cur, m.hp, cand, plan, pp);
+      if (m.status) why.unshift(`their Pokémon has a status condition (${m.status.toUpperCase()})`);
+      return { member: m, cur, curValue: cv, newValue: vc, gain: vc - cv, why };
+    });
+    // Only people can choose; the CPU decides at random
+    const eligible = rows.filter((r) => r.member.kind !== 'cpu').sort((a, b) => b.gain - a.gain);
+    const need = source === 'claim' ? 8 : 6;
+    const top = eligible[0];
+    let verdict = !top ? 'none' : top.gain >= need ? 'take' : top.gain >= 3 ? 'maybe' : 'pass';
+    // The run is planned as if every fight is won, so a bar that is only low because of this fight's damage is not a reason to swap
+    // (berries and the next fights' healing cover it): a swap must also be better at full health.
+    if (verdict === 'take' && top && source === 'claim') {
+      const even = vc - this.value(top.cur, 1, plan, this.memberPP(top.member)) * statusFactor(top.member.status);
+      if (even < 3) verdict = 'maybe';
+    }
+    return { cand, rows: rows.sort((a, b) => b.gain - a.gain), eligible, verdict: verdict as 'take' | 'maybe' | 'pass' | 'none', top };
+  }
+  private pv = new Map<string, { id: string; v: number }[]>();
+  /** Every rental's worth (full HP and PP) for what is still to come, best first. Cached per plan. */
+  poolValues(plan: Plan) {
+    const key = `${plan.boss.id}|${plan.next?.mon ?? ''}|${plan.next?.type ?? ''}|${plan.legendNext ? 1 : 0}|${plan.allies}|${plan.humans}`;
+    let got = this.pv.get(key);
+    if (!got) {
+      got = this.pool.map((m) => ({ id: m.id, v: this.value(m, 1, { ...plan, hearts: undefined }) })).sort((a, b) => b.v - a.v);
+      this.pv.set(key, got);
+    }
+    return got;
+  }
+  /**
+   * The scientist trades one Pokémon for a random rental you only see after agreeing, and only one person can trade each time.
+   * For each person: how likely a random rental beats what they have now (HP and PP included), and the expected gain.
+   */
+  adviseScientist(team: Member[], plan: Plan) {
+    const pool = this.poolValues(plan);
+    const ev = mean(pool.map((p) => p.v));
+    const rows = team.filter((m) => m.mon).map((m) => {
+      const cur = withItem(this.mon(m.mon)!, m.item);
+      const pp = this.memberPP(m);
+      const cv = this.value(cur, HP_FRAC[m.hp], plan, pp) * statusFactor(m.status);
+      // a random rental arrives with full HP and PP; compare like with like
+      const better = pool.filter((p) => p.v > cv).length / pool.length;
+      const why: string[] = [];
+      if (m.hp === 'red' || m.hp === 'yellow' || m.hp === 'fainted') why.push('their Pokémon is hurt and a trade comes at full HP');
+      const ppw = this.ppWarning(cur, pp, plan.boss);
+      if (ppw) why.push(ppw);
+      if (better < 0.35) why.push(`${displayName(cur)} is already better than most rentals`);
+      return { member: m, cur, curValue: cv, better, gain: ev - cv, why };
+    });
+    const eligible = rows.filter((r) => r.member.kind !== 'cpu').sort((a, b) => b.better - a.better);
+    const top = eligible[0];
+    const verdict: 'take' | 'maybe' | 'pass' | 'none' = !top ? 'none' : top.better >= 0.6 ? 'take' : top.better >= 0.45 ? 'maybe' : 'pass';
+    return { rows: rows.sort((a, b) => b.better - a.better), eligible, top, verdict, ev };
+  }
+  /** The best rentals for this run, for a glance before the start pick. */
+  topRentals(plan: Plan, n = 12) { return this.poolValues(plan).slice(0, n).map((p) => ({ mon: this.mon(p.id)!, v: p.v })); }
+
+  /** PP left for a team member: tracked for you, guessed from turns fought for teammates. */
+  memberPP(m: Member) {
+    const mon = this.mon(m.mon);
+    if (!mon) return [];
+    return m.pp ? this.ppOf(mon, m.pp) : m.kind === 'me' ? this.ppOf(mon) : this.guessPP(mon, m.turns ?? 0);
+  }
+  /** Short note on a Pokémon's PP if its best attack against the boss is running low. */
+  ppWarning(mon: Mon, pp: number[], boss: Mon): string | null {
+    const best = mon.moves.map((n, i) => ({ n, i, mv: this.move(n) })).filter((x) => x.mv && x.mv.cat !== 'status')
+      .map((x) => ({ ...x, v: this.attackValue(mon, x.mv, boss).v })).sort((a, b) => b.v - a.v)[0];
+    if (!best) return null;
+    const left = pp[best.i];
+    return left <= 3 ? `${best.n} has only ${left} PP left for ${boss.name}` : null;
+  }
+  private swapWhy(cur: Mon, hp: HpState, cand: Mon, plan: Plan, pp?: number[]): string[] {
+    const w: string[] = [];
+    if (hp === 'fainted') w.push('their Pokémon has fainted');
+    else if (hp === 'red') w.push('their Pokémon is nearly out of HP');
+    else if (hp === 'yellow') w.push('their Pokémon is hurt');
+    const ppw = pp && pp.length ? this.ppWarning(cur, pp, plan.boss) : null;
+    if (ppw) w.push(ppw + ' (a new Pokémon comes with full PP)');
+    const boss = plan.boss;
+    const a = this.matchup(cand, boss), b = this.matchup(cur, boss);
+    if (a - b >= 8) w.push(`${displayName(cand)} matches up better against ${boss.name}`);
+    else if (b - a >= 8) w.push(`${displayName(cur)} matches up better against ${boss.name}`);
+    const nm = this.mon(plan.next?.mon);
+    if (nm && !plan.legendNext) {
+      const x = this.matchup(cand, nm), y = this.matchup(cur, nm);
+      if (x - y >= 8) w.push(`and it does better against the next foe (${displayName(nm)})`);
+      else if (y - x >= 8) w.push(`but it does worse against the next foe (${displayName(nm)})`);
+    }
+    return w;
+  }
+
+  // ---------------------------------------------------------------- one battle
+  adviseBattle(i: {
+    me: Mon; hp: HpState; foe: Mon; turn: number;
+    dyn: 'available' | 'active' | 'unavailable'; dynTurn?: number;
+    allies: number; humans: number; lowestAllyHp?: number;
+    /** PP left per move (missing = full) */
+    pp?: number[] | null;
+    /** hearts left for the run */
+    hearts?: number;
+    stages?: Stages; foeStages?: Stages;
+    /** turns until you get the Dynamax energy (1 = next turn); missing = not soon */
+    dmaxIn?: number | null;
+    /** you already Dynamaxed this fight, so the energy will not come back to you until the next one */
+    dmaxUsed?: boolean;
+    /** who holds the Dynamax energy now, when it isn't you */
+    holder?: string;
+    /** the final boss still to come, so PP can be saved for it */
+    boss?: Mon | null;
+    /** regular fights still to come after this one (the run is planned as if all are won): PP is kept for them too */
+    fightsLeft?: number;
+    /** status conditions on you and on the foe */
+    status?: Status | null; foeStatus?: Status | null; foeHp?: number | null;
+    /** terrain on the field (Max Lightning, Overgrowth, Starfall, Mindstorm set one): Steel Roller needs it */
+    terrain?: string | null;
+    /** the foe acts twice this turn */
+    twice?: boolean;
+    /** a two-turn move in progress (index into your moves) */
+    pending?: { k: number; kind: 'finish' | 'recharge' } | null;
+  }) {
+    const foe = withStages(i.foe, i.foeStages);
+    const me = withStages(this.tf(i.me, i.foe), i.stages);
+    const hpF = Math.max(HP_FRAC[i.hp], 0.05);
+    const maxed = i.dyn === 'active';
+    const hpNow = hpF;
+    const hearts = i.hearts ?? LIVES;
+    const pp = this.ppOf(i.me, i.pp);
+    const ppMax = basePP(i.me, this.d.moves);
+    // about how many more turns the fight lasts: the foe's HP over the team's damage a turn. Calibrated on the logged runs:
+    // regular fights last ~3 turns, the boss 4-7 (the team does about 1.4x your best hit a turn, misses and weak CPUs included)
+    const myBest = Math.max(0.02, ...this.damaging(me).map((mv) => this.attackValue(me, mv, foe).v));
+    const turnsLeft = Math.max(1, Math.min(10, Math.ceil((i.foeHp ?? 1) / (myBest * 1.4))));
+    const sup = this.supportOptions(me, foe, { allies: i.allies, humans: i.humans, turn: i.turn, myHp: hpF, lowestAllyHp: i.lowestAllyHp, stages: i.stages, foeStages: i.foeStages, foeStatus: i.foeStatus, turnsLeft });
+    const supBy = new Map(sup.map((s) => [s.move, s]));
+    const idx = new Map(me.moves.map((n, k) => [n, k]));
+    const left = (n: string) => (i.me.ability === 'Imposter' ? 5 : pp[idx.get(n) ?? -1] ?? 0);
+    const pressure = foe.ability === 'Pressure';
+    // your own status: paralysis loses a quarter of your turns, a burn halves physical damage
+    const mySt = (cat: string) => (i.status === 'par' ? 0.75 : i.status === 'brn' && cat === 'physical' ? 0.5 : 1);
+    const attacks = this.damaging(me).map((mv) => {
+      const n = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn });
+      const mx = this.attackValue(me, mv, foe, true);
+      return { mv, n, mx };
+    });
+    const usable = attacks.filter((a) => left(a.mv.name) > 0);
+    const bestN = Math.max(0.0001, ...usable.map((a) => a.n.v));
+    const bestM = Math.max(0.0001, ...usable.map((a) => a.mx.v));
+    // the foe's own status: a burn halves its physical hits, paralysis costs it turns, sleep or freeze stops it until it wakes or the shockwave cures it
+    const foeSt = (cat: string) => (i.foeStatus === 'brn' && cat === 'physical' ? 0.5 : i.foeStatus === 'par' ? 0.75 : i.foeStatus === 'slp' || i.foeStatus === 'frz' ? 0.3 : 1);
+    const threats = this.damaging(i.foe).map((mv) => {
+      const h = hit(this.d, foe, mv, me, { asMax: true, defHpMult: maxed ? DYNAMAX_HP : 1 });
+      const f = h.frac * foeSt(mv.cat);
+      return { move: mv.name, type: mv.type, spread: isSpread(mv), mult: h.mult, ofCurrent: f / hpNow, ko: f >= hpNow, immune: h.immune, note: h.note };
+    }).sort((a, b) => b.ofCurrent - a.ofCurrent);
+    // acting twice, the worst case is its two strongest attacks in one turn
+    const worst = i.twice ? (threats[0]?.ofCurrent ?? 0) + (threats[1]?.ofCurrent ?? threats[0]?.ofCurrent ?? 0) : threats[0]?.ofCurrent ?? 0;
+    // A faint revives at full HP next turn but costs one of the run's hearts; with few left, staying up matters much more.
+    const guardNeed = worst >= 1 ? (hearts <= 1 ? 1.3 : hearts === 2 ? 1 : 0.9) : worst >= 0.6 ? 0.4 : 0.1;
+
+    // the attack that matters most against the boss, so its PP can be kept for that fight
+    const bossBest = i.boss && !foe.boss ? this.damaging(i.me).map((mv) => ({ n: mv.name, v: this.attackValue(i.me, mv, i.boss!).v })).sort((a, b) => b.v - a.v)[0] : null;
+    // PP wanted for that move in the boss fight: never more than the move can hold (max PP, e.g. 10 for Dazzling Gleam)
+    // PP wanted for every move over the rest of the run: the boss fight, plus the regular fights still to come (each spends about FIGHT_TURNS on whichever move is usually best)
+    const later = i.boss && !foe.boss ? Math.max(0, i.fightsLeft ?? 0) : 0;
+    const share = later > 0 ? this.bestShare(i.me) : new Map<string, number>();
+    const needOf = (n: string) => {
+      const cap = ppMax[idx.get(n) ?? 0] ?? this.move(n).pp;
+      const boss = bossBest && i.boss && bossBest.n === n ? BOSS_TURNS * ppCostVs(i.boss, this.move(n)) : 0;
+      return Math.min(cap, boss + later * FIGHT_TURNS * (share.get(n) ?? 0));
+    };
+    const bossNeed = bossBest ? needOf(bossBest.n) : 0;
+
+    type Row = {
+      move: string; type: string; cat: string; power: number; label: string; maxName?: string; maxText?: string;
+      score: number; mult?: number; tags: string[]; support?: string; pick?: boolean; pp: number; ppMax: number; out?: boolean;
+      /** the move whose PP this row spends (a Max Move draws on the move it replaced) */
+      ppFrom: string;
+    };
+    const rows: Row[] = me.moves.map((n) => {
+      const mv = this.move(n);
+      const tags: string[] = [];
+      const k = idx.get(n) ?? 0;
+      const base = { pp: left(n), ppMax: ppMax[k] ?? mv.pp, ppFrom: n };
+      if (base.pp <= 0) return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, score: 0, tags: ['no PP left'], out: true, ...base };
+      if (mv.cat === 'status') {
+        if (maxed) {
+          return { move: n, type: mv.type, cat: 'status', power: 0, label: 'Max Guard', score: guardNeed * bestM, tags: ['becomes Max Guard while Dynamaxed'], support: worst >= 1 ? (hearts <= 1 ? 'blocks the hit that would knock you out, and you are on your last heart' : 'blocks the hit that would knock you out') : 'blocks every attack this turn, including Max Moves', ...base };
+        }
+        const s = supBy.get(n);
+        let sc = (s?.k ?? 0.03) * bestN;
+        if (['Protect', 'Detect', 'Endure', 'King’s Shield', 'Spiky Shield', 'Baneful Bunker'].includes(n) && worst >= 1 && hearts <= 2) sc = Math.max(sc, (hearts <= 1 ? 0.9 : 0.5) * bestN);
+        return { move: n, type: mv.type, cat: 'status', power: 0, label: s?.label ?? 'Status', score: sc, tags, support: s?.why || mv.effect.slice(0, 80), ...base };
+      }
+      const a = attacks.find((x) => x.mv.name === n)!;
+      const src = maxed ? a.mx : a.n;
+      const mm = maxMoveFor(me, mv);
+      let score = src.v * mySt(mv.cat);
+      if (pressure) tags.push('Pressure: 2 PP a use');
+      if (src.h.immune) tags.push(`immune: ${src.h.immune}`);
+      else if (src.h.mult === 0) tags.push('no effect');
+      else if (src.h.mult >= 2) tags.push(`super effective ${multLabel(src.h.mult)}`);
+      else if (src.h.mult < 1) tags.push(`resisted ${multLabel(src.h.mult)}`);
+      if (src.h.stab) tags.push('STAB');
+      const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types });
+      if (fail) { score = 0; tags.unshift(fail); }
+      if (mv.target === 'all-other-pokemon') tags.push('also hits your allies');
+      else if (isSpread(mv)) tags.push('hits all foes');
+      if (TWO_TURN.has(n) && !maxed) {
+        // one hit for two turns (charging, hiding under water/underground, or resting after): about half the damage a turn.
+        // Hiding dodges the foe's attack that turn, which is worth a little back.
+        score *= SEMI_INVULNERABLE.has(n) ? 0.6 : 0.5;
+        // the energy arrives next turn: a two-turn move started now would block the Dynamax, so it is never the pick
+        if (i.dmaxIn === 1) { score = 0; tags.unshift('don’t start it: you get Dynamax next turn'); }
+        tags.push(twoTurnLabel(n));
+      }
+      if (mv.acc && mv.acc < 100 && !maxed) tags.push(`${Math.min(100, Math.round(mv.acc * (me.accMult ?? 1)))}% accurate`);
+      const need = i.boss && !foe.boss ? needOf(n) : 0;
+      if (need > 0 && base.pp <= need && !(bossBest && bossBest.n === n)) {
+        // a move that is the usual best in the fights still to come: keep some for them if a nearly as good move is free
+        const alt = usable.filter((x) => x.mv.name !== n).map((x) => (maxed ? x.mx.v : x.n.v));
+        if (alt.length && Math.max(...alt) >= 0.8 * score) { score *= 0.85; tags.push(`save PP for the next fights (${base.pp} left)`); }
+      }
+      if (bossBest && bossBest.n === n && base.pp <= bossNeed) {
+        const alt = usable.filter((x) => x.mv.name !== n).map((x) => (maxed ? x.mx.v : x.n.v));
+        if (alt.length && Math.max(...alt) >= 0.7 * score) { score *= 0.75; tags.push(`save PP for ${i.boss!.name} (${base.pp} left)`); }
+      }
+      return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, maxName: mm.name, maxText: mm.text, score, mult: src.h.mult, tags, ...base };
+    });
+    // a charge move started last turn finishes now, free of PP; after Hyper Beam you rest
+    const pend = i.pending && !maxed ? i.pending : null;
+    if (pend?.kind === 'finish' && rows[pend.k]) { rows[pend.k].tags.unshift('finishes now: no PP'); rows[pend.k].score = Math.max(...rows.map((r) => r.score), 0.0001) * 2; }
+    if (pend?.kind === 'recharge' && rows[pend.k]) rows[pend.k].tags.unshift('you must rest this turn');
+    const top = rows.filter((r) => !r.out).sort((a, b) => b.score - a.score)[0];
+    if (top && pend?.kind !== 'recharge') top.pick = true;
+    const scale = Math.max(...rows.map((r) => r.score), 0.0001);
+    rows.forEach((r) => (r.score = r.score / scale));
+
+    // Dynamax
+    let dyn: { call: 'now' | 'first' | 'hold' | 'na' | 'using' | 'soon' | 'skip'; text: string };
+    const maxBest = usable.slice().sort((a, b) => b.mx.v - a.mx.v)[0];
+    const maxMv = maxBest && maxMoveFor(me, maxBest.mv);
+    const ratio = bestM / bestN;
+    const early = sup.find((s) => ['Sleep', 'Wide Guard'].includes(s.label) && s.k >= 0.5);
+    if (i.dyn === 'unavailable') {
+      if (i.dmaxIn === 1) dyn = { call: 'soon', text: `You get the Dynamax energy next turn.${me.moves.some((n) => TWO_TURN.has(n)) ? ` Don’t start ${me.moves.filter((n) => TWO_TURN.has(n)).join(' or ')} now.` : ''}` };
+      else if (i.dmaxUsed) dyn = { call: 'na', text: 'You have had your Dynamax this fight. CPUs never Dynamax, so the energy only goes round the others until the next fight.' };
+      else dyn = { call: 'na', text: `${i.holder ?? 'Another player'} has the Dynamax energy${i.holder?.startsWith('CPU') ? ' (CPUs never use it)' : ''}${i.dmaxIn ? `; yours in about ${i.dmaxIn} turns` : ''}.` };
+    } else if (maxed) {
+      const turnsLeft = 3 - (i.dynTurn ?? 1);
+      dyn = { call: 'using', text: `Dynamaxed${turnsLeft >= 0 ? `, ${turnsLeft + 1} turn${turnsLeft ? 's' : ''} left` : ''}. ${worst >= 1 ? 'The foe can knock you out in one hit: Max Guard is the safe choice if allies can finish the job.' : `Use ${maxMv ? maxMv.name : 'your Max Move'}.`}` };
+    } else if (early && i.turn <= 1 && i.allies > 0) {
+      dyn = { call: 'first', text: `Use ${early.move} first (${early.why}), then Dynamax next turn. Dynamaxing now would turn it into Max Guard.` };
+    } else {
+      const reasons: string[] = [];
+      if (maxBest) reasons.push(`${maxMv!.name} ${ratio >= 1.2 ? `is about ${ratio.toFixed(1)}× stronger than your best normal attack` : 'is at least as strong as your normal attacks'}`);
+      if (maxMv && maxMv.kind === 'team-buff' && i.allies > 0) reasons.push(`it ${maxMv.text}${foe.boss ? ' (until the boss wipes it)' : ''}`);
+      if (maxMv && maxMv.kind === 'foe-debuff') reasons.push(`it ${maxMv.text}${foe.boss ? ' (until the boss wipes it)' : ''}`);
+      if (hpF <= 0.35) reasons.push('the extra Dynamax HP keeps you alive');
+      if (i.turn >= 8) reasons.push('the 10-turn limit is close, so use it now or lose it');
+      dyn = { call: 'now', text: `Dynamax now: the energy moves on if you don’t. ${reasons.length ? reasons.join('; ') + '.' : ''}` };
+    }
+    if (dyn.call === 'now' && maxBest && ratio < 0.9 && hpF > 0.6 && i.turn <= 2 && sup[0] && sup[0].k >= 0.5) {
+      dyn = { call: 'first', text: `${sup[0].move} first (${sup[0].why}), then Dynamax. Dynamax would turn it into Max Guard.` };
+    }
+    // Fight 3: Dynamaxing passes the energy on, so the boss fight would start with the next player (often a CPU) holding it. When this
+    // fight is comfortable without it, hold: your boss-fight Dynamax comes a few turns sooner. (Only one Dynamax per fight.)
+    if (dyn.call === 'now' && !maxed && i.boss && !foe.boss && (i.fightsLeft ?? 1) === 0 && hpF >= 0.6 && worst < 0.5 && hearts >= 2
+        && this.matchup(me, i.foe, { allies: i.allies, humans: i.humans }) >= 60) {
+      dyn = { call: 'hold', text: `Hold the Dynamax: this fight is comfortable without it, and skipping it brings your Dynamax in the ${i.boss.name} fight a few turns sooner.` };
+    }
+    // the foe is nearly down: the team should finish it this turn, and the Dynamax animation would only slow the turn
+    // (Garrett, run 9: told to Dynamax on fight 2's last turn). The energy is then wasted for this fight, which costs nothing.
+    if (['now', 'first', 'hold'].includes(dyn.call) && i.foeHp != null && i.foeHp <= (foe.boss ? 0.12 : 0.25) && i.allies > 0) {
+      dyn = { call: 'skip', text: `Don’t Dynamax: the foe is nearly down (${Math.round(i.foeHp * 100)}% left) and should fall this turn; the Dynamax only slows it down.` };
+    }
+    const resting = pend?.kind === 'recharge';
+    const struggle = !resting && (!top || (top.cat !== 'status' && top.score <= 0) || rows.every((r) => r.out));
+    const headline = resting ? `Rest: you can’t move after ${rows[pend!.k]?.move ?? 'that move'}` : struggle ? 'Out of PP: you will Struggle'
+      : maxed
+        ? (top.cat === 'status' ? `Use Max Guard` : `Use ${top.maxName ?? top.move}`)
+        : top.cat === 'status' ? `Use ${top.move} (${top.label.toLowerCase()})` : `Use ${top.move}`;
+    const notes = [
+      me.lock ? 'You hold a Choice item: you stay locked into the first move you use, so open with your best one. Dynamax unlocks you.' : '',
+      me.noStatus ? 'Assault Vest: you cannot use status moves.' : '',
+      hearts <= 1 ? 'Last heart: one more faint by anyone ends the run. Play safe.' : hearts === 2 && worst >= 1 ? 'Two hearts left and this foe can knock you out this turn.' : '',
+      i.twice ? `${i.foe.name} is acting twice: up to ${worst >= 1 ? 'a knockout' : `${Math.round(worst * 100)}% of your HP`} this turn.` : '',
+      pressure ? `${i.foe.name} has Pressure: each move aimed at it costs 2 PP.` : '',
+      i.status === 'slp' || i.status === 'frz' ? `You are ${i.status === 'slp' ? 'asleep' : 'frozen'}: you will probably not move this turn.` : '',
+      i.status === 'par' ? 'Paralysed: a 1 in 4 chance to lose the turn.' : '',
+      i.status === 'brn' && rows.some((r) => r.pick && r.cat === 'physical') ? 'Burned: your physical attacks do half damage.' : ''
+    ].filter(Boolean);
+    return {
+      headline, rows, threats, dyn, support: sup.filter((s) => s.k >= 0.3).slice(0, 3), notes,
+      turnWarning: i.turn >= 10 ? 'This is the last turn. The run ends if the foe is still up after turn 10.' : i.turn >= 8 ? `Turn ${i.turn} of 10: the run ends at turn 10, so go for damage.` : '',
+      worst, spread: this.foeSpread(i.foe).map((m) => m.name),
+      // what to keep for the boss while winning this fight: PP of the move that matters most there, and hearts
+      reserve: bossBest && i.boss ? { move: bossBest.n, pp: left(bossBest.n), need: bossNeed, max: ppMax[idx.get(bossBest.n) ?? 0] ?? this.move(bossBest.n).pp, cost: ppCostVs(i.boss, this.move(bossBest.n)), boss: i.boss.name, hearts, ...this.dmaxDrain(i, maxed, top, bossBest.n, left(bossBest.n)) } : null
+    };
+  }
+
+  /**
+   * Max Moves have no PP of their own: every use spends PP from the move they replaced. If this turn's pick is the move to keep for the boss,
+   * the rest of the Dynamax (this turn included, 3 turns in all) keeps draining it. `drain` is that PP, `maxName` the Max Move it runs through.
+   */
+  private dmaxDrain(i: { foe: Mon; dynTurn?: number }, maxed: boolean, top: { move: string; maxName?: string; cat: string } | undefined, bossMove: string, pp: number) {
+    if (!maxed || !top || top.cat === 'status' || top.move !== bossMove) return { drain: 0, maxName: undefined as string | undefined };
+    const turns = Math.max(1, 4 - (i.dynTurn ?? 1));
+    return { drain: Math.min(pp, turns * ppCostVs(i.foe, this.move(bossMove))), maxName: top.maxName };
+  }
+  /** Stat stage changes from using a move: your own setup, drops on the foe, and Max Move side effects (team buffs reach every ally). */
+  stageEffects(me: Mon, moveName: string, asMax: boolean): { mine: Stages; foe: Stages } {
+    const mv = this.move(moveName);
+    const mine: Stages = {}, foe: Stages = {};
+    if (!mv) return { mine, foe };
+    const KEY: Record<string, keyof Stages> = { attack: 'atk', defense: 'def', 'special-attack': 'spa', 'special-defense': 'spd', speed: 'spe' };
+    if (asMax) {
+      if (mv.cat === 'status') return { mine, foe };
+      const mm = maxMoveFor(me, mv);
+      if (mm.kind === 'team-buff' && mm.stat) mine[mm.stat as keyof Stages] = 1;
+      if (mm.kind === 'foe-debuff' && mm.stat) foe[mm.stat as keyof Stages] = -1;
+      return { mine, foe };
+    }
+    if (mv.cat !== 'status' || !mv.stat) return { mine, foe };
+    for (const [st, c] of mv.stat) {
+      const k = KEY[st];
+      if (!k) continue;
+      if (mv.target === 'user' || mv.target === 'users-field' || mv.target === 'user-and-allies') mine[k] = (mine[k] ?? 0) + c;
+      else if (c < 0) foe[k] = (foe[k] ?? 0) + c;
+    }
+    return { mine, foe };
+  }
+
+  // ---------------------------------------------------------------- which path
+  /** Rank the path types on offer by how you fare against that type's usual opponents. */
+  rankPaths(me: Mon, hp: number, types: TypeName[], c: { allies: number; humans: number }) {
+    return types.map((t) => ({ type: t, score: this.matchVsType(me, t, c) * (0.4 + 0.6 * hp), count: this.typePool(t).length })).sort((a, b) => b.score - a.score);
+  }
+  // ---------------------------------------------------------------- held items from the Backpacker
+  /** Rank offered held items for one Pokémon by how much each raises its worth for what is still to come. */
+  adviseItems(monId: string, hp: number, offered: string[], plan: Plan, held?: string | null, pp?: number[] | null, status?: Status | null) {
+    const base = this.mon(monId)!;
+    const p = this.ppOf(base, pp);
+    const now = this.value(withItem(base, held), hp, plan, p);
+    const rows = offered.filter((n) => ITEM_BY_NAME.has(n)).map((name) => {
+      const m = withItem(base, name);
+      let gain = this.value(m, hp, plan, p) - now;
+      // berries that work at once: Sitrus heals a hurt Pokémon, Leppa refills a move that is nearly out
+      if (name === 'Sitrus Berry' && hp <= 0.5) gain += 2;
+      if (name === 'Lum Berry' && status) gain += 4; // cures the status it already has
+      return { item: name, text: ITEM_BY_NAME.get(name)!.text, gain, mon: m };
+    }).sort((a, b) => b.gain - a.gain);
+    return { current: held ?? null, rows, best: rows[0] && rows[0].gain >= 1 ? rows[0] : null };
+  }
+  /** Every item in the Backpacker's pool, ranked for one Pokémon: read it off without entering anything. */
+  rankPool(monId: string, hp: number, plan: Plan, held?: string | null, pp?: number[] | null, status?: Status | null) {
+    return this.adviseItems(monId, hp, POOL_NAMES, plan, held, pp, status);
+  }
+  /** Expected gain from a Backpacker: the best of 5 random items from the pool (or nothing, if all 5 are worse than what you hold). */
+  expectedItemGain(gains: number[], shown = 5) {
+    const g = gains.map((x) => Math.max(0, x)).sort((a, b) => b - a);
+    const n = g.length;
+    if (!n) return 0;
+    const k = Math.min(shown, n);
+    let e = 0;
+    // P(the i-th best is the best of k drawn) = C(n-1-i, k-1) / C(n, k)
+    const C = (a: number, b: number) => { if (b < 0 || b > a) return 0; let r = 1; for (let j = 1; j <= b; j++) r = (r * (a - b + j)) / j; return r; };
+    const tot = C(n, k);
+    for (let i = 0; i < n; i++) e += g[i] * (C(n - 1 - i, k - 1) / tot);
+    return e;
+  }
+
+  // ---------------------------------------------------------------- the route map
+  /**
+   * Walk every way through the forks still ahead and score each one. A path is judged by how well the whole team
+   * copes with each fight in turn: HP and PP carry over, a faint revives at full HP but costs one of the run's hearts,
+   * berries heal 50%, a scientist gives ONE person a random rental (if someone would gain), and a backpacker gives
+   * everyone the best of five random items from the pool. `score` is relative (higher is better), not a real win chance;
+   * `survive` is the rough chance of not running out of hearts on that route.
+   */
+  adviseMap(i: { stages: RouteStage[]; battle: number; fightDone: boolean; team: Member[]; plan: Plan; foe?: string | null; hearts?: number; preMet?: boolean }) {
+    const c = { allies: i.plan.allies, humans: i.plan.humans };
+    const boss = i.plan.boss;
+    const hearts = i.hearts ?? i.plan.hearts ?? LIVES;
+    const people = i.team.filter((m) => m.mon);
+    if (!people.length) return null;
+    const pool = this.poolValues({ ...i.plan, legendNext: true, next: undefined });
+    const cpuC: Ctx = { ...c, cpu: true };
+    const poolBoss = pool.map((p) => this.matchup(this.mon(p.id)!, boss, c));
+    const likely = mean(poolBoss);
+    const base = people.map((m) => {
+      const mon = withItem(this.mon(m.mon!)!, m.item);
+      const pp = this.memberPP(m);
+      const gains = this.rankPool(mon.id, 1, { ...i.plan, legendNext: true }, m.item, pp).rows.map((r) => r.gain);
+      return { m, mon, w: m.kind === 'cpu' ? 0.6 : 1, person: m.kind !== 'cpu', hp: HP_FRAC[m.hp] || 0, pp, fresh: false, boost: 0,
+        // a CPU takes a random item; a person takes the best of the five shown
+        itemGain: m.kind === 'cpu' ? mean(gains.map((g) => Math.max(0, g))) : this.expectedItemGain(gains) };
+    });
+    const vs = (mon: Mon, o: RouteOption | null, pp: number[] | null, cc: Ctx) => {
+      const sp = o?.mon ? this.mon(o.mon) : undefined;
+      if (sp) return this.matchup(mon, sp, cc, pp);
+      if (o?.type) return this.matchVsType(mon, o.type, cc, pp);
+      return this.generic(mon, cc);
+    };
+    const label = (o: RouteOption | null) => (o?.mon ? displayName(this.mon(o.mon)!) : o?.type ? `${o.type}-type` : 'an unknown Pokémon');
+    const nStages = i.stages.length;
+    // the first fork still to be walked: the one before the current fight if it hasn't started yet, else the next one
+    const from = Math.min(nStages, i.fightDone ? i.battle : i.battle - 1);
+    type Step = { title: string; foe: string; event: RouteEvent | null; strength: number; p: number; faints: number };
+    const poisson = (lam: number, k: number) => { let t = Math.exp(-lam), s2 = t; for (let j = 1; j <= k; j++) { t *= lam / j; s2 += t; } return s2; };
+
+    const run = (picks: (RouteOption | null)[], idx: number[]): { score: number; steps: Step[]; survive: number } => {
+      const st = base.map((b) => ({ ...b, pp: b.pp.slice() }));
+      const steps: Step[] = [];
+      let lam = 0;
+      const round = (title: string, foe: string, evs: (RouteEvent | null)[], o: RouteOption | null, isBoss: boolean) => {
+        for (const ev of evs) {
+        if (ev === 'berries') for (const s of st) s.hp = Math.min(1, s.hp + 0.5);
+        if (ev === 'scientist') {
+          // one person trades, for a random rental: worth it for whoever is worst off against the boss
+          const cand = st.filter((s) => s.person).map((s) => ({ s, v: this.matchup(s.mon, boss, c, s.pp) * hpFactor(s.hp, hearts) })).sort((a, b) => a.v - b.v)[0];
+          if (cand && cand.v < likely) { cand.s.fresh = true; cand.s.hp = 1; cand.s.pp = []; }
+        }
+        if (ev === 'backpacker') for (const s of st) s.boost += s.itemGain;
+        }
+        let num = 0, den = 0, faints = 0;
+        for (const s of st) {
+          const pp = s.fresh ? null : s.pp;
+          let raw = s.fresh ? (isBoss ? likely : 50) : isBoss ? this.matchup(s.mon, boss, s.person ? c : cpuC, pp) : vs(s.mon, o, pp, s.person ? c : cpuC);
+          raw = Math.min(100, raw + s.boost);
+          const eff = Math.min(100, raw * hpFactor(s.hp, hearts));
+          num += s.w * eff; den += s.w;
+          // wear: a bad matchup costs more HP; past zero it is a faint (a heart), and the Pokémon comes back at full HP
+          // bosses start acting twice a turn once their HP is low, so they wear a team down faster
+          const wear = Math.min(1.2, Math.max(0.05, 0.12 + 0.6 * (1 - raw / 100)) * (isBoss ? 1.2 : 1));
+          if (wear >= s.hp) { faints += 1; s.hp = Math.max(0.3, 1 - (wear - s.hp)); } else s.hp = Math.max(0.05, s.hp - wear);
+          lam += 0.35 * Math.pow(1 - raw / 100, 2); // bad luck on top
+          if (!s.fresh) s.pp = this.spendFight(s.mon, s.pp);
+        }
+        lam += faints;
+        const strength = num / den;
+        steps.push({ title, foe, event: evs.find((e) => e) ?? null, strength, p: 1 / (1 + Math.exp(-(strength - 38) / 9)), faints });
+      };
+      for (let f = from; f < nStages; f++) {
+        const o = picks[f] ?? null;
+        const current = !i.fightDone && f === i.battle - 1;
+        const isBoss = f === nStages - 1;
+        // the encounter on a path already walked has happened; the fight in progress uses the foe on screen
+        // the encounter on the connection into this path: it hangs on the path itself for the first row, otherwise on the connection from the path before
+        const src = f > 0 && idx[f - 1] >= 0 ? i.stages[f - 1].options[idx[f - 1]] : null;
+        const edge = f === 0 ? o?.event : src?.linkEvents?.[isBoss ? 0 : idx[f]] ?? o?.event;
+        const ev = current && i.stages[f]?.chosen != null ? null : edge ?? null;
+        const opp: RouteOption | null = current && i.foe && !isBoss ? { mon: i.foe } : o;
+        // an encounter planned right after the previous fight (before the path was chosen); not counted once it has been met or the path is taken
+        // a crossroads after the previous fight: the line into it can hold an encounter too (same slot as the one met "right after the fight")
+        const met = (current && i.stages[f]?.chosen != null) || (f === from && i.fightDone && i.preMet);
+        const pre = met ? null : i.stages[f]?.pre ?? (f > 0 && src?.cross ? src.post ?? null : null);
+        round(isBoss ? 'Final boss' : `Fight ${f + 1}`, isBoss ? boss.name : label(opp), [pre, ev], opp, isBoss);
+      }
+      const survive = poisson(lam, Math.max(0, hearts - 1));
+      const ps = steps.map((s) => Math.max(0.01, s.p));
+      const score = steps.length ? 100 * Math.exp(mean(ps.map(Math.log))) * Math.pow(survive, 1 / steps.length) : 100;
+      return { score, steps, survive };
+    };
+
+    // every combination of the options still open
+    const open = i.stages.map((s, f) => {
+      if (f < from) return [s.chosen != null && s.options[s.chosen] ? s.chosen : -1];
+      if (s.chosen != null && s.options[s.chosen]) return [s.chosen];
+      const ids = s.options.map((o, k) => (isFilled(o) ? k : -1)).filter((k) => k >= 0);
+      return ids.length ? ids : [-1];
+    });
+    const combos: { pick: number[]; score: number; steps: Step[]; survive: number }[] = [];
+    // a path only leads on to the paths it is linked to (when its links are filled in)
+    const ok = (f: number, pick: number[], k: number) => {
+      const pk = f > 0 ? pick[f - 1] : -1;
+      const l = pk >= 0 ? i.stages[f - 1].options[pk]?.links : undefined;
+      return !l || !l.length || k < 0 || l.includes(k);
+    };
+    const walk = (f: number, pick: number[]) => {
+      if (f === nStages) { combos.push({ pick, ...run(pick.map((k, g) => (k >= 0 ? i.stages[g].options[k] : null)), pick) }); return; }
+      const cand = open[f].filter((k) => ok(f, pick, k));
+      for (const k of cand.length ? cand : open[f]) walk(f + 1, [...pick, k]);
+    };
+    walk(0, []);
+    combos.sort((x, y) => y.score - x.score);
+    const best = combos[0];
+    // best score reachable from each option at the first fork that is still open
+    const f0 = open.findIndex((o, f) => f >= from && o.length > 1);
+    const byOption = new Map<number, number>();
+    if (f0 >= 0) for (const k of combos) byOption.set(k.pick[f0], Math.max(byOption.get(k.pick[f0]) ?? 0, k.score));
+    return { best, combos, fork: f0, byOption, from };
+  }
+
+  /**
+   * For a final boss: the attacking types that hit it hardest, and the rentals that fare best against it.
+   * A zero-input glance for when the run is nearly there.
+   */
+  bossCounters(boss: Mon, c: { allies: number; humans: number }, n = 6) {
+    const types = this.d.types.map((t) => ({ type: t, mult: typeMult(this.d, t, boss.types) })).filter((x) => x.mult > 1).sort((a, b) => b.mult - a.mult);
+    const best = this.pool.filter((m) => m.id !== boss.id).map((m) => ({ mon: m, score: this.matchup(m, boss, c) })).sort((a, b) => b.score - a.score).slice(0, n);
+    return { types, best };
+  }
+
+  /** Every type ranked by how the whole team fares against its usual Pokémon: a zero-input glance for the next fork. */
+  rankTypes(team: Member[], c: Ctx, types: TypeName[], hearts?: number) {
+    const ms = team.filter((m) => m.mon).map((m) => ({ mon: withItem(this.mon(m.mon)!, m.item), w: m.kind === 'cpu' ? 0.6 : 1, hp: HP_FRAC[m.hp], cpu: m.kind === 'cpu', pp: this.memberPP(m) }));
+    if (!ms.length) return [];
+    return types.map((t) => {
+      let n = 0, d2 = 0;
+      for (const m of ms) { n += m.w * this.matchVsType(m.mon, t, m.cpu ? { ...c, cpu: true } : c, m.pp) * hpFactor(m.hp, hearts); d2 += m.w; }
+      return { type: t, score: n / d2 };
+    }).sort((a, b) => b.score - a.score);
+  }
+}
