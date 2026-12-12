@@ -386,6 +386,14 @@ class Run:
             print('stats:', e)
 
     def new_run(self):
+        if hasattr(self, 'fight_no'):       # not at start-up: the map reader's lair and the read status belong to the last run
+            LAIR.update(ok=None, why='', final=False, busy=False, t=0.0)
+            nr = getattr(BSTATE.get('state'), 'new_run', None)
+            if nr:
+                try:
+                    nr()
+                except Exception as e:
+                    print('map reader reset:', e)
         if getattr(self, 'map_rows', None) and getattr(self, 'fight_no', 0):
             self.save_stats()
         self.fight_no, self.fresh, self.turn, self.in_cmd = 0, True, 0, False

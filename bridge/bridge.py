@@ -852,7 +852,7 @@ def main():
             kind, v = lair_q.get()
             try:
                 if kind == 'reset':
-                    lair_q.put(('reset', mapsave['run'])); run_dir, n = v, 0
+                    stitch.reset(); lair['res'] = None; run_dir, n = v, 0   # a new run's scroll: start the picture again
                 elif kind == 'frame' and not stitch.done:
                     stitch.add(v); n += 1
                     if stitch.done:
@@ -916,6 +916,13 @@ def main():
         print('silhouette saved: %s (spot %d%s)' % (name, f + 1, 'ABCD'[k]))
         return True
     state.label = label
+
+    def new_run():
+        """The console saw a new run start (or you pressed New run): forget the last lair; the next map frame starts a new read."""
+        tracker.reset()
+        lair['res'] = None
+        mapsave['run'] = None
+    state.new_run = new_run
     threading.Thread(target=serve, args=(state, a.host, a.port), daemon=True).start()
     print(f'Reading {a.source} from OBS; state at http://{a.host}:{a.port}/state  (Ctrl+C to stop)')
     slot = {'job': None}
