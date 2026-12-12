@@ -139,7 +139,7 @@ class Frames:
                     cap = open_cam(A.cam)
                     if cap is None:
                         self.src = 'no camera'
-                        print('No camera found. In OBS: Controls > Start Virtual Camera (or run with --obs-shots). Trying again in 5 s.')
+                        print('No OBS camera found. In OBS click Start Virtual Camera (Controls, bottom right) and close other apps using it. Trying again in 5 s.')
                         time.sleep(5)
                         continue
                     self.src = 'virtual camera'
@@ -160,20 +160,70 @@ class Frames:
                 time.sleep(2)
 
 
+CAM_NOTE = ['']
+try:
+    cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_SILENT)  # trying absent cameras floods the terminal
+except Exception:
+    pass
+
+
 def open_cam(index):
-    idx = [index] if index is not None else range(0, 8)
-    for i in idx:
-        cap = cv2.VideoCapture(i, cv2.CAP_DSHOW) if os.name == 'nt' else cv2.VideoCapture(i)
-        if not cap.isOpened():
-            continue
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
-        cap.set(cv2.CAP_PROP_FPS, 60)
-        ok, f = cap.read()
-        if ok and f is not None and f.shape[1] >= 1280 and float(f.mean()) > 3:
-            print('camera %d: %dx%d' % (i, f.shape[1], f.shape[0]))
+    """Find the OBS Virtual Camera: the first camera giving a 16:9 picture at least 960 wide that is not black.
+    Each camera gets ~1.5 s to show a picture (the first frames can be black). A black but otherwise fitting camera
+    is used if nothing better turns up (the game may just be on a black screen). Prints what every camera gave."""
+    idx = [index] if index is not None else range(0, 10)
+    apis = [('DirectShow', cv2.CAP_DSHOW), ('Media Foundation', cv2.CAP_MSMF)] if os.name == 'nt' else [('default', cv2.CAP_ANY)]
+    seen, black = [], None
+    for api_name, api in apis:
+        for i in idx:
+            cap = cv2.VideoCapture(i, api)
+            if not cap.isOpened():
+                cap.release()
+                continue
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+            cap.set(cv2.CAP_PROP_FPS, 60)
+            f, t0 = None, time.time()
+            while time.time() - t0 < 1.5:
+                ok, g = cap.read()
+                if ok and g is not None:
+                    f = g
+                    if float(g.mean()) > 3:
+                        break
+                else:
+                    time.sleep(0.05)
+            if f is None:
+                seen.append('camera %d (%s): no picture' % (i, api_name))
+                cap.release()
+                continue
+            w, h = f.shape[1], f.shape[0]
+            if w < 960 or abs(w / h - 16 / 9) > 0.05:
+                seen.append('camera %d (%s): %dx%d, not the OBS camera (a webcam?)' % (i, api_name, w, h))
+                cap.release()
+                continue
+            if float(f.mean()) <= 3:
+                seen.append('camera %d (%s): %dx%d but the picture is black' % (i, api_name, w, h))
+                if black is None:
+                    black = (i, api_name, w, h, cap)
+                else:
+                    cap.release()
+                continue
+            if black:
+                black[4].release()
+            print('camera %d (%s): %dx%d' % (i, api_name, w, h))
+            if w != 1920:
+                print('  note: OBS sends %dx%d. Text reads best at 1920x1080 (OBS Settings > Video, both resolutions).' % (w, h))
             return cap
-        cap.release()
+        if black:
+            break
+    if black:
+        i, api_name, w, h, cap = black
+        print('camera %d (%s): %dx%d, picture is black for now. If it stays black, check that OBS shows the game.' % (i, api_name, w, h))
+        return cap
+    note = '; '.join(seen) or 'no cameras at all'
+    if note != CAM_NOTE[0]:
+        CAM_NOTE[0] = note
+        print('Cameras tried: ' + note)
     return None
 
 
@@ -2127,7 +2177,6 @@ def start_web():
     srv = Server((A.web_host, A.web_port), H)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print(f'Overlay:  http://localhost:{A.web_port}/overlay   (OBS Browser Source, 1920x1080)')
     print(f'Control:  http://localhost:{A.web_port}/          (phone: http://<this PC>:{A.web_port}/)')
 
 

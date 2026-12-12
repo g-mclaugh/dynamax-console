@@ -105,6 +105,7 @@ Download the ZIP again and unzip it over the old folder (your `.venv` and `expor
 | `setup.bat` says Python was not found | Install Python 3.14 (step 1), ticking "Add python.exe to PATH", then run it again. |
 | `setup.bat` says no supported Python | You only have 3.15 (or older than 3.11): install 3.14 next to it (step 1). |
 | The page says "last frame ... ago" / nothing updates | OBS must be open with **Start Virtual Camera** clicked *before* `start.bat`. |
+| "No OBS camera found" | Click **Start Virtual Camera** in OBS (Controls, bottom right) and close other apps using it (Discord, Zoom, a browser tab). The line "Cameras tried:" above it says what each camera gave: "not the OBS camera (a webcam?)" means OBS was not seen, "black" means OBS shows no picture. If OBS was installed while the console was open, restart the PC once. Still stuck: `start.bat --cam 1` (try 0-4). |
 | It watches the wrong camera (your webcam) | Start it with the camera number: open a Command Prompt in the folder and run `start.bat --cam 1` (try 0, 1, 2...). |
 | Text is misread | The game must be in English, and the OBS canvas 1920x1080 with the game filling it. |
 | The map is not read | It is read from the scroll at the start of a run: keep the console running from the boss list on. |
