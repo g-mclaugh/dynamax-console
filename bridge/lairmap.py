@@ -359,7 +359,15 @@ def analyse(pic, sizes=(2, 4, 4), tol=12, zone=22, fill=()):
     merged = []
     for c in sorted(cross, key=lambda c: -c['y']):
         for m in merged:
-            if abs(m['y'] - c['y']) < 200 and abs(m['x'] - c['x']) < 130 and {x[0] for x in m['sources']} == {x[0] for x in c['sources']} and (m['sources'] == c['sources'] or abs(m['y'] - c['y']) < 130):
+            same_row = {x[0] for x in m['sources']} == {x[0] for x in c['sources']}
+            near = abs(m['y'] - c['y']) < 200 and abs(m['x'] - c['x']) < 130 and (m['sources'] == c['sources'] or abs(m['y'] - c['y']) < 130)
+            # one wide crossroads can thin into several junctions further apart (run_163706: the lines of 2B, 2C and 2D meet at three
+            # points of one open X): junctions fed by the same fights, or one's fights all among the other's, are one crossroads
+            nested = len(c['sources']) >= 2 and len(m['sources']) >= 2 and (c['sources'] <= m['sources'] or m['sources'] <= c['sources']) and \
+                abs(m['y'] - c['y']) < 260 and abs(m['x'] - c['x']) < 260
+            if same_row and (near or nested):
+                if len(c['sources']) > len(m['sources']):
+                    m['x'], m['y'] = c['x'], c['y']
                 m['sources'] |= c['sources']; break
         else:
             merged.append(dict(c, sources=set(c['sources'])))
@@ -430,7 +438,18 @@ def place(res, evs):
         hits = [l for l, dd in dist.items() if dd <= lo + 2]
         # past a crossroads (above it): the lines of all its fights share this stretch, so it is ONE sprite on the crossroads'
         # line to the next row, not one per fight
-        ci = next((i for i, c in enumerate(cross) if y <= c['y'] + 5 and all(tuple(sid) in c['sources'] for sid, _ in hits)), None)
+        srcs = {tuple(sid) for sid, _ in hits}
+
+        def past(c):
+            cs = {tuple(s_) for s_ in c['sources']}
+            if not srcs <= cs:
+                return False
+            if len(cs) >= 2:
+                # a stretch only ONE of its fights uses is that fight's own line into the crossroads, wherever the thinned floor put
+                # the junction (run_163706: the scientist on 2C's line counted as past the crossroads, so it showed on 3 lines out)
+                return len(srcs) >= 2
+            return y <= c['y'] + 5
+        ci = next((i for i, c in enumerate(cross) if past(c)), None)
         if ci is not None:
             for tid in sorted({tid for _, tid in hits}):
                 ks = sorted({sid[1] for sid, t in hits if t == tid})
@@ -439,7 +458,8 @@ def place(res, evs):
                     out.append(e)
             continue
         for sid, tid in hits:
-            pre = any(tuple(sid) in c['sources'] and y > c['y'] + 5 for c in cross)
+            pre = any(tuple(sid) in {tuple(s_) for s_ in c['sources']} and (len(c['sources']) >= 2 and len(srcs) == 1 and y > c['y'] - 150 or y > c['y'] + 5)
+                      for c in cross)
             e = dict(kind=kind, f=sid[0], k=sid[1], j=None if pre else tid[1])
             if e not in out:
                 out.append(e)
