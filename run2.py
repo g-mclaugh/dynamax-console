@@ -31,6 +31,7 @@ import screens as S  # noqa: E402
 import reading as R  # noqa: E402
 import glow as G  # noqa: E402
 import exporter  # noqa: E402
+import labels as labels_mod  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--bridge-dir', default=os.path.join(HERE, 'bridge') if os.path.isdir(os.path.join(HERE, 'bridge')) else os.path.join(HERE, '..', 'screen_bridge'))
@@ -1910,11 +1911,18 @@ def start_bridge():
                 tocr['e'] = tocr['r'].eng
             got = {}
             t0 = time.time()
-            # fast: find each label's white letters near the spot and read just that line (~0.05 s for all 11, no text search)
+            # every label in the picture, each matched to the nearest spot above it (a cloud centre can sit far above its label)
+            try:
+                got = labels_mod.assign(res.get('spots_xy') or [], labels_mod.read_labels(pic, tocr['r'].rec))
+            except Exception as e:
+                report('reading the map labels', e)
+            # then for any spot still without one: find each label's white letters near the spot and read just that line (~0.05 s for all 11, no text search)
             hsv = cv2.cvtColor(pic, cv2.COLOR_BGR2HSV)
             white = ((hsv[..., 2] >= 185) & (hsv[..., 1] < 70)).astype(np.uint8)
             boxes, keys = [], []
             for f, k, cx, cy in res.get('spots_xy') or []:
+                if (f, k) in got:
+                    continue
                 x0, y0 = max(0, cx - 80), max(0, cy - 10)
                 x1, y1 = min(pic.shape[1], cx + 200), min(pic.shape[0], cy + 110)
                 n, _, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(white[y0:y1, x0:x1], np.ones((3, 11), np.uint8)))
