@@ -24,15 +24,18 @@ It reads the screen only. It never presses buttons or touches your Switch.
 
 ## Setup (once)
 
-### 1. Install Python 3.12
+### 1. Install Python (3.11 to 3.14)
 
-The console is written in Python. Use **3.12**: the text reader it uses does not support 3.13 yet.
+The console is written in Python. Any version from **3.11 to 3.14** works. If you already have one of those, skip this step.
+Don't use 3.15 yet: the text reader's engine (onnxruntime) has no 3.15 build so far.
 
-1. Go to <https://www.python.org/downloads/windows/> and download the latest **Python 3.12** "Windows installer (64-bit)".
+1. Go to <https://www.python.org/downloads/windows/> and download the latest **Python 3.14** "Windows installer (64-bit)".
 2. Run it. On the first screen tick **"Add python.exe to PATH"** (and keep "Use admin privileges when installing py.exe" ticked),
    then click **Install Now**.
 
-(Or, in a Command Prompt: `winget install -e --id Python.Python.3.12`.)
+(Or, in a Command Prompt: `winget install -e --id Python.Python.3.14`.)
+
+If you have several versions installed, `setup.bat` picks the newest of 3.14, 3.13, 3.12 and 3.11 by itself.
 
 ### 2. Install OBS Studio and show your Switch in it
 
@@ -99,7 +102,8 @@ Download the ZIP again and unzip it over the old folder (your `.venv` and `expor
 
 | Problem | Fix |
 |---|---|
-| `setup.bat` says Python was not found | Install Python 3.12 (step 1), ticking "Add python.exe to PATH", then run it again. |
+| `setup.bat` says Python was not found | Install Python 3.14 (step 1), ticking "Add python.exe to PATH", then run it again. |
+| `setup.bat` says no supported Python | You only have 3.15 (or older than 3.11): install 3.14 next to it (step 1). |
 | The page says "last frame ... ago" / nothing updates | OBS must be open with **Start Virtual Camera** clicked *before* `start.bat`. |
 | It watches the wrong camera (your webcam) | Start it with the camera number: open a Command Prompt in the folder and run `start.bat --cam 1` (try 0, 1, 2...). |
 | Text is misread | The game must be in English, and the OBS canvas 1920x1080 with the game filling it. |

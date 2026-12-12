@@ -1,5 +1,6 @@
-# Python 3.10 - 3.12 (the OCR package does not support 3.13 yet)
+# Python 3.11 - 3.14 (onnxruntime has no 3.15 build yet)
 opencv-python>=4.8
 numpy>=1.24,<3
-rapidocr-onnxruntime==1.4.4
+# pip picks 1.4.4 on Python <= 3.12 and 1.2.3 on 3.13/3.14 (both work)
+rapidocr-onnxruntime>=1.2.3
 websocket-client>=1.6
