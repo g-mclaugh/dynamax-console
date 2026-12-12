@@ -1195,6 +1195,45 @@ RUN = Run()
 LOG_F = None
 
 
+_REPORTED = {}
+
+
+def report(where, e):
+    """Print an error with its traceback to the terminal (the same error once a minute at most), so nothing fails silently."""
+    import traceback
+    key = (where, repr(e)[:200])
+    if time.time() - _REPORTED.get(key, 0) < 60:
+        return
+    _REPORTED[key] = time.time()
+    print('ERROR in %s: %r' % (where, e))
+    traceback.print_exc()
+    event('error', where=where, error=repr(e)[:300], trace=traceback.format_exc()[-1500:])
+
+
+def watchdog():
+    """If the console's state stays locked for 15 s, something is stuck: print where every thread is (and save it to diag/hang.txt)."""
+    import faulthandler
+    last = 0.0
+    while True:
+        time.sleep(5)
+        if RUN.lock.acquire(timeout=15):
+            RUN.lock.release()
+            continue
+        if time.time() - last < 300:
+            continue
+        last = time.time()
+        print('The console looks stuck (its state has been locked for 15 s). Where each part is now:')
+        faulthandler.dump_traceback(all_threads=True)
+        try:
+            if A.log:
+                os.makedirs(A.log, exist_ok=True)
+                with open(os.path.join(A.log, 'hang.txt'), 'a', encoding='utf-8') as fh:
+                    fh.write('\n==== %s\n' % time.strftime('%Y-%m-%d %H:%M:%S'))
+                    faulthandler.dump_traceback(fh, all_threads=True)
+        except Exception:
+            pass
+
+
 def event(_kind, **kw):
     if not A.log:
         return
@@ -1899,6 +1938,7 @@ def start_bridge():
             event('lair_types', n=len(got), fast=fast, s=round(time.time() - t0, 2), types={'%d%s' % (f + 1, 'ABCD'[k]): t for (f, k), t in sorted(got.items())})
         except Exception as e:
             event('lair_types', error=str(e))
+            report('reading the map types', e)
         finally:
             # settled: after the second read, or at once when the live read had no gaps and found every label (saves ~5-10 s)
             if again or (clean and len(got) >= 11):
@@ -2059,15 +2099,22 @@ def start_web():
                 self.send_header('Connection', 'keep-alive')
                 self.end_headers()
                 last, beat = -1, 0.0
-                try:
-                    while True:
-                        if RUN.seq != last or time.time() - beat > 2:
-                            last, beat = RUN.seq, time.time()
-                            self.wfile.write(b'data: ' + json.dumps(payload(), default=str).encode() + b'\n\n')
+                self.close_connection = True       # when this stream ends the page must reconnect, not wait on a silent connection
+                while True:
+                    if RUN.seq != last or time.time() - beat > 2:
+                        last, beat = RUN.seq, time.time()
+                        try:
+                            data = json.dumps(payload(), default=str).encode()
+                        except Exception as e:
+                            report('building the page update', e)   # was swallowed: the page then just stayed empty
+                            time.sleep(1)
+                            continue
+                        try:
+                            self.wfile.write(b'data: ' + data + b'\n\n')
                             self.wfile.flush()
-                        time.sleep(1 / 30)
-                except Exception:
-                    return
+                        except Exception:
+                            return                         # the page was closed
+                    time.sleep(1 / 30)
             if p == '/pskip':
                 # "Not sure": the silhouette leaves the list (kept in silhouettes/_skipped, in case you want it back)
                 from urllib.parse import urlparse, parse_qs
@@ -2211,6 +2258,7 @@ if __name__ == '__main__':
     if not A.no_bridge:
         start_bridge()
     start_web()
+    threading.Thread(target=watchdog, daemon=True).start()
     last, saved = None, -1
     try:
         while True:
