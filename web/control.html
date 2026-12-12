@@ -107,14 +107,14 @@
   .pulse{width:70px;height:70px;border-radius:50%;background:radial-gradient(circle,#ff3d7f,#8a5cff 60%,transparent 70%);animation:p 1.6s ease-in-out infinite;opacity:.8}
   @keyframes p{50%{transform:scale(.75);opacity:.35}}
   /* team */
-  .team{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .mate{overflow:hidden;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);min-width:0}
+  .team{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:108px;gap:12px}
+  .mate{box-sizing:border-box;height:108px;overflow:hidden;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);min-width:0}
   .mate.me{border-color:#6a3a8f;background:linear-gradient(90deg,rgba(138,92,255,.20),transparent)}
   .mate .who{font-weight:800;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mate .what{font-size:15px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mate .hp{width:100%;max-width:100%}
   .mate>div{min-width:0}
-  .mate .adv{font-size:17px;font-weight:800;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mate .adv{min-height:23px;font-size:17px;font-weight:800;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .kind{font-size:12px;font-weight:800;padding:3px 8px;border-radius:8px;letter-spacing:.06em;margin-left:auto;flex:none}
   .kind.human{background:#173b2a;color:#7ff0b0;border:1px solid #2a7a52}
   .kind.cpu{background:#252a3d;color:#9aa4c0;border:1px solid #39405c}
@@ -213,7 +213,7 @@ function spr(id, size, shiny) {
   if (ix == null) return `<span class="spr" style="width:${size}px;height:${size}px"></span>`;
   return `<span class="spr" style="width:${size}px;height:${size}px;background-image:url(${shiny ? 'sprites-shiny.webp' : 'sprites-regular.webp'});background-size:${size * atlas.cols}px ${size * atlas.rows}px;background-position:${-(ix % atlas.cols) * size}px ${-Math.floor(ix / atlas.cols) * size}px"></span>`;
 }
-const tchip = (t) => `<span class="tc" style="background:${TCOL[t] || '#555'}"><img src="types/${t}.png" alt="">${t}</span>`;
+const tchip = (t) => !t ? `<span class="tc" style="background:#555">?</span>` : `<span class="tc" style="background:${TCOL[t] || '#555'}"><img src="types/${t}.png" alt="">${t}</span>`;
 const monBlock = (id, size, extra) => { const m = MON[id]; return `<div class="mon">${spr(id, size, false)}<div><div class="nm">${esc(fullName(m))}</div><div class="sub">${m ? m.types.map(tchip).join('') : ''}</div>${extra || ''}</div></div>`; };
 const hpBar = (f) => f == null ? '' : `<div class="hp"><i style="width:${Math.max(0, Math.min(1, f)) * 100}%;background:${f > 0.5 ? '#22e06b' : f > 0.2 ? '#f2c14e' : '#ff4d6d'}"></i></div>`;
 function setHTML(el, h) { if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; } }
@@ -285,7 +285,7 @@ function drawNow(s) {
       tag = 'Choose a path';
       if (r && r.ok && r.source === 'map') {
         const k = r.path[r.row], o = r.stages && r.stages[r.row] && r.stages[r.row][k];
-        h = `<div class="dim" style="font-size:18px">Take</div><div class="hero">${o ? esc(o.guess || o.type.toUpperCase()) : '?'} path</div><div class="sub" style="display:flex;gap:8px">${o ? tchip(o.type) : ''}</div><div style="height:22px"></div><div class="dim" style="font-size:15px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:10px">Best route from here</div><div class="cards">` +
+        h = `<div class="dim" style="font-size:18px">Take</div><div class="hero">${o ? esc(o.guess || (o.type ? o.type.toUpperCase() : 'UNREAD')) : '?'} path</div><div class="sub" style="display:flex;gap:8px">${o ? tchip(o.type) : ''}</div><div style="height:22px"></div><div class="dim" style="font-size:15px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:10px">Best route from here</div><div class="cards">` +
           [r.row, r.row + 1, r.row + 2, 3].filter((f, i, a) => f <= 3 && a.indexOf(f) === i).map((f) => {
             const kk = r.path[f], oo = f < 3 && r.stages[f] ? r.stages[f][kk] : null, bossId = (s.bosses || []).length > 1 ? null : (s.bosses || [])[0] || ctl.boss;
             const guessId = oo && oo.guess && Object.values(MON).find((m) => fullName(m).toLowerCase() === oo.guess.toLowerCase() || m.name.toLowerCase() === oo.guess.toLowerCase());
@@ -346,7 +346,7 @@ function drawTeam(s) {
     else if (tm && tm.swap && tm.swap.who && (i === 0 ? tm.swap.who.me : tm.swap.who.name === k.name) && (s.screen === 'swap' || s.screen === 'catch')) adv = 'take ' + tm.swap.name;
     const hpf = party[i] && party[i].hp;
     return `<div class="mate ${i === 0 ? 'me' : ''}">${spr(mon, 64)}<div style="min-width:0;flex:1"><div style="display:flex;align-items:center;gap:8px"><span class="who">${esc(k.name || (i === 0 ? 'You' : 'Player ' + (i + 1)))}</span><span class="kind ${k.kind}">${k.kind === 'me' ? 'YOU' : k.kind === 'human' ? 'REAL' : 'CPU'}</span></div>` +
-      `<div class="what">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</div>${hpf != null ? hpBar(hpf) : ''}${adv ? `<div class="adv">${esc(adv)}</div>` : ''}</div></div>`;
+      `<div class="what">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div></div></div>`;
   }).join('');
   setHTML($('team'), h);
   setHTML($('teamTag'), players.length ? `${kinds.filter((k) => k.kind === 'human').length} real teammate(s)` : 'names come from the draft');

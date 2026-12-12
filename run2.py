@@ -492,9 +492,14 @@ class Run:
             self.results[str(self.fight_no)]['state'] = fighting = 'won'   # the catch prompt or the map after a fight: it was won
             self.revive_all()
             fighting = False
+        if kind == 'caught' and fighting and self.fight_no < 4 and self.phase != 'lost':
+            # the end screen comes after the boss or once blown out: in the middle of fight 3 it is an animation (Dec 12: it ended
+            # Toxtricity's fight early, so the rest of it counted as the boss fight and its swap got no advice)
+            event('caught_ignored', fight=self.fight_no)
+            kind, ph = 'other', None
         # a text box alone (kind 'battle') is a fight only while one is under way: text boxes also show between screens
         # a Dynamax animation can look like the draft for a frame or two: no draft while a fight is on
-        if ph and not (ph == 'battle' and (self.phase == 'lost' or (kind == 'battle' and not fighting))) and not (ph == 'pick' and fighting):
+        if ph and not (ph == 'battle' and (self.phase == 'lost' or (kind == 'battle' and not fighting))) and not (ph == 'pick' and (fighting or (self.fight_no and not getattr(self, 'draft_real', False)))):
             self.phase = ph
         if kind in ('swap', 'caught', 'boss_list', 'catch'):
             self.fresh = True     # these only come between fights; the map and the draft count once they have stayed up (frame())
@@ -553,7 +558,16 @@ class Run:
         # a stray frame that looks like it, in a fight or on a "Communicating..." screen, must not wipe the run)
         # a "fight" whose foe was never read was no fight (lobby menus can look like the command menu): the draft resets at once
         phantom = self.fight_no > 0 and not self.foes.get(str(self.fight_no)) and not self.foe
-        if kind == 'pick' and self.fight_no > 0 and (phantom or time.time() - getattr(self, 'pick_since', time.time()) > 3):
+        # some captures flicker between the draft and 'other' (Dec 12: a friend's draft did, and a second of fake "draft" follows
+        # "Communicating..." and the catch in fights): a draft is real once it is most of the frames over the last 3 s
+        now = time.time()
+        pf = self.__dict__.setdefault('pick_frames', [])
+        pf.append((now, kind == 'pick'))
+        while pf and now - pf[0][0] > 3.0:
+            pf.pop(0)
+        span = now - pf[0][0] if pf else 0.0
+        self.draft_real = span >= 2.5 and sum(1 for _, p in pf if p) >= 0.6 * len(pf)
+        if kind == 'pick' and self.fight_no > 0 and (phantom or self.draft_real):
             event('new_run', why='draft after fight %d' % self.fight_no)
             self.new_run()
             self.ctl.update(types={}, chosen=[], row=None)
@@ -1103,6 +1117,10 @@ class Run:
     def snapshot(self, bstate):
         v = self.view
         screen = KIND_TO_SCREEN.get(v['kind'], 'other')
+        if screen == 'pick' and self.fight_no and not getattr(self, 'draft_real', False):
+            screen = 'battle' if self.phase == 'battle' else 'other'     # a flash of "draft" in a run (after "Communicating...", the catch)
+        if screen == 'caught' and self.fight_no < 4 and (self.results.get(str(self.fight_no)) or {}).get('state') == 'fighting' and self.phase != 'lost':
+            screen = 'battle'      # the end screen mid-fight is an animation (enter() ignores it too)
         b = bstate or {}
         if screen == 'other' and b.get('screen') in ('scientist', 'lost', 'end') and time.time() - b.get('updated', 0) < 3:
             screen = b['screen']
@@ -1148,6 +1166,15 @@ class Run:
                     event('map_rows', rows=[[c.get('type') for c in r] for r in self.map_rows], src='stitched map + live labels')
                 else:
                     self.map_rows = None
+            fights = [fk for fk in shape if fk[0] < 3]
+            if self.map_rows is None and settled and sum(fk in lt for fk in fights) >= 8:
+                # a label or two the OCR could not read (a friend's capture, Dec 12: 3B missed in every run, so no map at all): show the
+                # map anyway, the live reader's type where it has one, else unknown ("?"); the route advice rates an unknown fight as average
+                def live(f, k):
+                    return rows[f][k].get('type') if f < len(rows) and k < len(rows[f]) and len(rows[f]) == (2, 4, 4, 1)[f] else None
+                self.map_rows = [[{'type': lt.get((f, k)) or live(f, k)} for k in range(n)] for f, n in enumerate((2, 4, 4, 1))]
+                miss = ['%d%s' % (f + 1, 'ABCD'[k]) for f, n in enumerate((2, 4, 4, 1)) for k in range(n) if not self.map_rows[f][k]['type']]
+                event('map_rows', rows=[[c.get('type') for c in r] for r in self.map_rows], src='stitched map, some labels unread', missing=miss)
             if self.map_rows is None and settled and full and not lt and (v['kind'] == 'map' or time.time() - getattr(self, 'map_t', 0) < 15):
                 self.map_rows = [[dict(c) for c in r] for r in rows]
                 event('map_rows', rows=[[c.get('type') for c in r] for r in rows])
@@ -1385,7 +1412,7 @@ class Reader2:
                 self.want('msg2', img, (160, 885, 1760, 1020), 4)
             elif kind == 'boss_list':
                 self.want('boss', img, (1272, 580, 1700, 830), 1)
-            elif kind == 'pick':
+            elif kind == 'pick' and (not RUN.fight_no or getattr(RUN, 'draft_real', False)):
                 self.want('pick', img, (918, 150, 1884, 990), 2, edges=True, cut=2.0)
                 self.want('pickp', img, (95, 360, 900, 720), 3)
             elif kind == 'swap':

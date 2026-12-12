@@ -110,7 +110,8 @@ def classify(img):
         dk = [patch(img, 1500, y)[2] < 60 for y in ITEM_ROWS]
         return 'items', dict(cursor=dk.index(True) if sum(dk) == 1 else None)
     cap = patch(img, 1300, 128)
-    if cap[1] < 15 and 60 < cap[2] < 150 and _is_pink(img, 1700, 300) and _is_pink(img, 1760, 413):
+    hdr = patch(img, 1700, 62)    # the grey "Pokemon Caught" header (a pink-red Dynamax animation once passed the rest, Dec 12)
+    if cap[1] < 15 and 60 < cap[2] < 150 and _is_pink(img, 1700, 300) and _is_pink(img, 1760, 413) and hdr[1] < 100 and 60 < hdr[2] < 160:
         return 'caught', {}
     if hearts(img) >= 1 and party_panels(img) >= 3:
         return 'map', dict(hearts=hearts(img))

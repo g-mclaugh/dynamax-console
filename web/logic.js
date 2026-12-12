@@ -56,7 +56,10 @@ function buildStages(s, ctl) {
   return stages;
 }
 
-const complete = (stages) => stages.every((st, f) => st.options.length === ROW_SIZES[f] && st.options.every((o) => o.type));
+// every fight on the map, typed; up to two fight labels may be unread (a blurry capture): those count as an average fight.
+// The boss's own label is not needed (the boss is known, or its candidates are).
+const complete = (stages) => stages.every((st, f) => st.options.length === ROW_SIZES[f]) &&
+  stages.slice(0, 3).reduce((n, st) => n + st.options.filter((o) => !o.type).length, 0) <= 2;
 
 // Which row is the player choosing a path for. Fights seen so far = the row index (before fight 1 it is row 0).
 function currentRow(s, ctl) {
