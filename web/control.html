@@ -76,6 +76,7 @@
   .fc{height:178px;border-radius:16px;background:var(--panel2);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:10px 14px 12px;min-width:0}
   .fc.foe{border-color:#5a2140;background:linear-gradient(180deg,rgba(255,61,127,.12),var(--panel2))}
   .fc .side{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--dim);align-self:flex-start}
+  .formsw{padding:1px 8px;font-size:11px;line-height:14px;border-radius:999px;margin:0 2px;vertical-align:middle}
   .fc .fm{height:16px;font-size:13px;font-weight:700;color:#c9b6ff;letter-spacing:.04em;line-height:16px}
   .fc .nm{font-size:23px;font-weight:900;line-height:1.15;white-space:nowrap}
   .fc .sub{display:flex;gap:6px;margin-top:6px;height:24px}
@@ -258,7 +259,7 @@ function drawNow(s) {
       // the turn counts up when the command menu comes back: on the menus you are choosing it, off them it is being played out
       const tn = (s.fight && s.fight.turn) || 0, tturn = !tn ? 'starting' : s.fight.choosing ? `<span class="${tn >= 8 ? 'bad' : 'good'}">choose turn ${tn}/10</span>` : `turn ${tn}/10 playing`;
       tag = `Fight ${s.fight_no || '?'} · ${tturn}` + (s.fight && s.fight.weak ? ' · <span class="bad">acts twice</span>' : '');
-      const vs = `<div class="vs">${fightCard(b.me || ctl.me, s.fight && s.fight.me_down ? 0 : b.hp != null && b.hpmax ? b.hp / b.hpmax : null, 'YOU', '')}<div class="x">VS</div>${fightCard(b.foe, b.foe_hp, 'FOE', 'foe')}</div>`;
+      const vs = `<div class="vs">${fightCard(b.me || ctl.me, s.fight && s.fight.me_down ? 0 : b.hp != null && b.hpmax ? b.hp / b.hpmax : null, 'YOU', '')}<div class="x">VS</div>${fightCard(b.foe, b.foe_hp, 'FOE', 'foe', s.fight_no)}</div>`;
       if (ft.ok && ft.cheer) {
         h = vs + `<div class="hero" style="font-size:34px;margin:0">📣 Cheer</div><div class="dim" style="margin-top:10px;font-size:18px">${esc(ft.notes[0])}</div>`;
       } else if (ft.ok) {
@@ -328,16 +329,20 @@ function drawNow(s) {
       const got = ['1', '2', '3', '4'].filter((n) => F[n] && (!R[n] || R[n].caught || (n === '4' && won)));
       h = `<div style="display:flex;align-items:center;gap:16px"><div style="font-size:54px">${won ? '🏆' : '🎒'}</div><div><div class="hero" style="font-size:34px;margin:0">${won ? 'Boss caught!' : 'Choose one to keep'}</div>` +
         `<div class="dim" style="font-size:16px">The game shows no shiny marker: compare each one's colours.</div></div></div><div style="height:14px"></div>` +
-        `<div class="caught">${got.map((n) => { const g = (s.genders || {})[n] || ((s.mon_gender || {})[F[n]] || null), fem = g === 'f'; return `<div class="cg ${n === '4' ? 'cgb' : ''}"><div class="cn">${n === '4' ? 'BOSS' : 'FIGHT ' + n} · ${esc(fullName(MON[F[n]]))}${g ? ` <span style="color:${fem ? '#ff6b8a' : '#5aa9ff'}">${fem ? '♀' : '♂'}</span>` : ''}</div>` +
+        `<div class="caught">${got.map((n) => { const g = (s.genders || {})[n] || ((s.mon_gender || {})[F[n]] || null), fem = g === 'f'; return `<div class="cg ${n === '4' ? 'cgb' : ''}"><div class="cn">${n === '4' ? 'BOSS' : 'FIGHT ' + n} · ${esc(fullName(MON[F[n]]))} ${formBtns(F[n], n)}${g ? ` <span style="color:${fem ? '#ff6b8a' : '#5aa9ff'}">${fem ? '♀' : '♂'}</span>` : ''}</div>` +
           `<div class="pair"><div>${spr(F[n], 96, false, fem)}<span>regular</span></div><div>${spr(F[n], 96, true, fem)}<span class="sh">✨ shiny</span></div></div></div>`; }).join('') || '<div class="dim">No catches read this run.</div>'}</div>`;
     } else h = waiting(scr === 'boss_pick' ? 'Choose the legendary you are hunting.' : 'Waiting for a screen to advise on…');
   } catch (e) { h = `<div class="bad">advice failed: ${esc(e.message)}</div>`; }
   setHTML($('nowTag'), tag); setHTML($('now'), h);
 }
 // one fixed-size card per side, so every name fits and both sides look the same: sprite, form, name, types, HP
-function fightCard(id, hp, side, cls) {
+// the other forms of a Pokemon (Mr. Mime / Galarian Mr. Mime): a button to say the console read the wrong one
+const otherForms = (id) => { const m = MON[id]; return m ? Object.values(MON).filter((x) => x.name === m.name && x.id !== m.id) : []; };
+const formBtns = (id, fight) => otherForms(id).map((x) => `<button class="formsw" data-form="${x.id}" data-fight="${fight}" title="The console read the wrong form: switch to this one">⇄ ${esc(x.form || 'Regular')}</button>`).join('');
+function fightCard(id, hp, side, cls, fight) {
   const m = MON[id];
-  return `<div class="fc ${cls}"><div class="side">${side}</div>${spr(id, 60, false)}<div class="fm">${esc(m && m.form ? m.form : '')}</div>` +
+  const fb = side === 'FOE' && fight ? formBtns(id, fight) : '';
+  return `<div class="fc ${cls}"><div class="side">${side}</div>${spr(id, 60, false)}<div class="fm">${fb || esc(m && m.form ? m.form : '')}</div>` +
     `<div class="nm">${esc(m ? m.name : '?')}</div><div class="sub">${m ? m.types.map(tchip).join('') : ''}</div>` +
     `<div class="hpl">${hpBar(hp == null ? 1 : hp)}<b>${hp == null ? '' : Math.round(Math.max(0, Math.min(1, hp)) * 100) + '%'}</b></div></div>`;
 }
@@ -573,6 +578,7 @@ document.addEventListener('click', (e) => {
   const nd = e.target.closest('.node[data-pf]');
   if (nd) { const f = +nd.dataset.pf, k = +nd.dataset.pk, c = (ctl.chosen || []).slice(); while (c.length < 3) c.push(null); c[f] = c[f] === k ? null : k; post({ chosen: c }); return; }
   const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.form) { post({ foe_form: t.dataset.form, fight: +t.dataset.fight }); return; }
   if (t.dataset.b) post(ctl.boss === t.dataset.b ? { boss: null } : { boss: t.dataset.b, boss_unknown: false });
   else if (t.id === 'bossUnk') post(ctl.boss_unknown ? { boss_unknown: false } : { boss: null, boss_unknown: true });
   else if (t.dataset.h) post({ humans: +t.dataset.h });

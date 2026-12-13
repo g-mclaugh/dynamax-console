@@ -465,6 +465,8 @@ class Run:
                     self.ctl[k] = p[k]
             if p.get('boss') or p.get('boss_unknown') is False:
                 self.boss_unknown = False     # you named the boss (or said it is known): the screen's "mystery" is off
+            if p.get('foe_form'):
+                self.set_foe_form(str(p['foe_form']), int(p.get('fight') or self.fight_no or 0))
             self.save_ctl()
             self.bump()
 
@@ -1000,12 +1002,27 @@ class Run:
     def forms_of(self, mon):
         return [m for m in DEX.rentals + DEX.bosses if m['name'] == mon['name']] if mon else []
 
+    def set_foe_form(self, new, n):
+        """You said which form the foe of fight n is (the console's form button): it stays, and its silhouette moves with it."""
+        old = self.foes.get(str(n)) or (self.foe if n == self.fight_no else None)
+        if not n or not old or old == new or NAME_OF.get(old) != NAME_OF.get(new):
+            return
+        self.foes[str(n)] = new
+        if n == self.fight_no and self.foe == old:
+            self.foe = new
+        self.form_locked = (n, new)
+        event('foe_form', fight=n, was=old, now=new, why='you')
+        threading.Thread(target=relabel, args=(n, old, new), daemon=True).start()
+
     def pick_form(self, mon, f):
         """The foe's name can't tell Persian from Alolan Persian: take the form whose type matches the path taken on the map (the
         glow's spot, else any path of that row). Its moves in the battle log check it again later (form_from_log)."""
         forms = self.forms_of(mon)
         if len(forms) < 2 or not 0 <= f <= 2:
             return mon
+        lk = getattr(self, 'form_locked', None)
+        if lk and lk[0] == self.fight_no and NAME_OF.get(lk[1]) == mon['name']:
+            return next(m for m in forms if m['id'] == lk[1])     # you set it with the form button
         rows = self.map_rows or []
         if len(rows) <= f or not rows[f]:
             return mon
@@ -1050,6 +1067,9 @@ class Run:
     def form_from_log(self, msg):
         """'The opposing Persian used Dark Pulse!': a move only one form knows settles which form the foe is."""
         if not self.foe or "'s " in msg:
+            return
+        lk = getattr(self, 'form_locked', None)
+        if lk and lk[0] == self.fight_no:
             return
         m = re.match(r"(?:The opposing )?(.+?) used (.+?)!", msg, re.I)
         cur = next((x for x in DEX.rentals + DEX.bosses if x['id'] == self.foe), None)
