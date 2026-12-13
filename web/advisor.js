@@ -1117,6 +1117,16 @@ var DMX = (() => {
       const label = (o) => o?.mon ? displayName(this.mon(o.mon)) : o?.type ? `${o.type}-type` : "an unknown Pok\xE9mon";
       const nStages = i.stages.length;
       const from = Math.min(nStages, i.fightDone ? i.battle : i.battle - 1);
+      const typical = /* @__PURE__ */ new Map();
+      const catchOf = (o) => {
+        if (o?.mon) return this.mon(o.mon) ?? null;
+        if (!o?.type) return null;
+        if (!typical.has(o.type)) {
+          const p = this.typePool(o.type).map((m) => ({ m, v: this.matchup(m, boss, c) })).sort((a, b) => a.v - b.v);
+          typical.set(o.type, p.length ? p[Math.floor(p.length / 2)].m : null);
+        }
+        return typical.get(o.type) ?? null;
+      };
       const poisson = (lam, k) => {
         let t = Math.exp(-lam), s2 = t;
         for (let j = 1; j <= k; j++) {
@@ -1161,6 +1171,14 @@ var DMX = (() => {
           lam += faints;
           const strength = num / den;
           steps.push({ title, foe, event: evs.find((e) => e) ?? null, strength, p: 1 / (1 + Math.exp(-(strength - 38) / 9)), faints });
+          const cm = isBoss ? null : catchOf(o);
+          if (cm) {
+            const worst = st.filter((s) => s.person && !s.fresh).map((s) => ({ s, v: this.matchup(s.mon, boss, c, s.pp) })).sort((a, b) => a.v - b.v)[0];
+            if (worst && this.matchup(cm, boss, c) > worst.v + 5) {
+              Object.assign(worst.s, { mon: cm, hp: 1, pp: basePP(cm, this.d.moves), fresh: false });
+              steps[steps.length - 1].swap = displayName(cm);
+            }
+          }
         };
         for (let f = from; f < nStages; f++) {
           const o = picks[f] ?? null;

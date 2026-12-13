@@ -223,7 +223,9 @@ function spr(id, size, shiny, female) {
   if (!m || !atlas) return `<span class="spr" style="width:${size}px;height:${size}px"></span>`;
   const stem = FORM_SPRITE[m.id] || String(m.dex).padStart(4, '0');
   // species whose female looks different (Jellicent, Frillish, Meowstic...) have a "-f" sprite; its shiny differs too
-  const ix = (female && INDEX.get(stem + '-f')) ?? INDEX.get(stem);
+  // female unknown here: what the cards showed for this Pokemon this run (run2 mon_gender)
+  if (female == null) female = !!(j && j.state && (j.state.mon_gender || {})[id] === 'f');
+  const ix = (female ? INDEX.get(stem + '-f') : undefined) ?? INDEX.get(stem);    // (false ?? x was false: index 0, Bulbasaur)
   if (ix == null) return `<span class="spr" style="width:${size}px;height:${size}px"></span>`;
   return `<span class="spr" style="width:${size}px;height:${size}px;background-image:url(${shiny ? 'sprites-shiny.webp' : 'sprites-regular.webp'});background-size:${size * atlas.cols}px ${size * atlas.rows}px;background-position:${-(ix % atlas.cols) * size}px ${-Math.floor(ix / atlas.cols) * size}px"></span>`;
 }
@@ -326,7 +328,7 @@ function drawNow(s) {
       const got = ['1', '2', '3', '4'].filter((n) => F[n] && (!R[n] || R[n].caught || (n === '4' && won)));
       h = `<div style="display:flex;align-items:center;gap:16px"><div style="font-size:54px">${won ? '🏆' : '🎒'}</div><div><div class="hero" style="font-size:34px;margin:0">${won ? 'Boss caught!' : 'Choose one to keep'}</div>` +
         `<div class="dim" style="font-size:16px">The game shows no shiny marker: compare each one's colours.</div></div></div><div style="height:14px"></div>` +
-        `<div class="caught">${got.map((n) => { const g = (s.genders || {})[n], fem = g === 'f'; return `<div class="cg ${n === '4' ? 'cgb' : ''}"><div class="cn">${n === '4' ? 'BOSS' : 'FIGHT ' + n} · ${esc(fullName(MON[F[n]]))}${g ? ` <span style="color:${fem ? '#ff6b8a' : '#5aa9ff'}">${fem ? '♀' : '♂'}</span>` : ''}</div>` +
+        `<div class="caught">${got.map((n) => { const g = (s.genders || {})[n] || ((s.mon_gender || {})[F[n]] || null), fem = g === 'f'; return `<div class="cg ${n === '4' ? 'cgb' : ''}"><div class="cn">${n === '4' ? 'BOSS' : 'FIGHT ' + n} · ${esc(fullName(MON[F[n]]))}${g ? ` <span style="color:${fem ? '#ff6b8a' : '#5aa9ff'}">${fem ? '♀' : '♂'}</span>` : ''}</div>` +
           `<div class="pair"><div>${spr(F[n], 96, false, fem)}<span>regular</span></div><div>${spr(F[n], 96, true, fem)}<span class="sh">✨ shiny</span></div></div></div>`; }).join('') || '<div class="dim">No catches read this run.</div>'}</div>`;
     } else h = waiting(scr === 'boss_pick' ? 'Choose the legendary you are hunting.' : 'Waiting for a screen to advise on…');
   } catch (e) { h = `<div class="bad">advice failed: ${esc(e.message)}</div>`; }

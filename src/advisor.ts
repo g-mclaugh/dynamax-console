@@ -818,7 +818,20 @@ export class Advisor {
     const nStages = i.stages.length;
     // the first fork still to be walked: the one before the current fight if it hasn't started yet, else the next one
     const from = Math.min(nStages, i.fightDone ? i.battle : i.battle - 1);
-    type Step = { title: string; foe: string; event: RouteEvent | null; strength: number; p: number; faints: number };
+    type Step = { title: string; foe: string; event: RouteEvent | null; strength: number; p: number; faints: number; swap?: string };
+    // After every regular fight you catch the foe, and a person may swap to it. A catch that beats someone's Pokémon against the
+    // boss is worth a lot (Garrett, Dec 12: a Dark-type from 3B against Psychic Uxie). The species, when known, else a typical
+    // rental of the path's type (the median one against the boss).
+    const typical = new Map<string, Mon | null>();
+    const catchOf = (o: RouteOption | null): Mon | null => {
+      if (o?.mon) return this.mon(o.mon) ?? null;
+      if (!o?.type) return null;
+      if (!typical.has(o.type)) {
+        const p = this.typePool(o.type).map((m) => ({ m, v: this.matchup(m, boss, c) })).sort((a, b) => a.v - b.v);
+        typical.set(o.type, p.length ? p[Math.floor(p.length / 2)].m : null);
+      }
+      return typical.get(o.type) ?? null;
+    };
     const poisson = (lam: number, k: number) => { let t = Math.exp(-lam), s2 = t; for (let j = 1; j <= k; j++) { t *= lam / j; s2 += t; } return s2; };
 
     const run = (picks: (RouteOption | null)[], idx: number[]): { score: number; steps: Step[]; survive: number } => {
@@ -852,6 +865,15 @@ export class Advisor {
         lam += faints;
         const strength = num / den;
         steps.push({ title, foe, event: evs.find((e) => e) ?? null, strength, p: 1 / (1 + Math.exp(-(strength - 38) / 9)), faints });
+        // the catch: the person worst off against the boss takes it when it is clearly better there
+        const cm = isBoss ? null : catchOf(o);
+        if (cm) {
+          const worst = st.filter((s) => s.person && !s.fresh).map((s) => ({ s, v: this.matchup(s.mon, boss, c, s.pp) })).sort((a, b) => a.v - b.v)[0];
+          if (worst && this.matchup(cm, boss, c) > worst.v + 5) {
+            Object.assign(worst.s, { mon: cm, hp: 1, pp: basePP(cm, this.d.moves), fresh: false });
+            steps[steps.length - 1].swap = displayName(cm);
+          }
+        }
       };
       for (let f = from; f < nStages; f++) {
         const o = picks[f] ?? null;

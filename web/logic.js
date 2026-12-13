@@ -209,6 +209,8 @@ function compute(s, ctl, data, foes) {
         }
         const evs = steps.filter((st) => st.event).map((st) => `${{ berries: 'berries', backpacker: 'item', scientist: 'trade' }[st.event] || st.event} before ${st.title}`);
         if (evs.length) why.push(evs.join(', '));
+        const sw = steps.filter((st) => st.swap).map((st) => `catch ${st.swap} in ${st.title} for the boss`);
+        if (sw.length) why.push(sw.join(', '));
         if (adviseMap.best.survive != null) why.push(`hearts last ${Math.round(adviseMap.best.survive * 100)}%`);
         res.routeWhy = why;
       } catch (e) { /* the route without its reasons */ }

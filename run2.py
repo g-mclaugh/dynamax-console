@@ -33,6 +33,7 @@ import glow as G  # noqa: E402
 import exporter  # noqa: E402
 import labels as labels_mod  # noqa: E402
 import caught as caught_mod  # noqa: E402
+import gender as gender_mod  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--bridge-dir', default=os.path.join(HERE, 'bridge') if os.path.isdir(os.path.join(HERE, 'bridge')) else os.path.join(HERE, '..', 'screen_bridge'))
@@ -60,6 +61,7 @@ VERSION = '1.0'
 REPO_URL = 'https://github.com/g-mclaugh/dynamax-console'
 ISSUE_URL = REPO_URL + '/issues/new?template=silhouettes.yml'
 DEX = bridge.Dex(DATA)
+GENDERS = gender_mod.Genders(WEB)
 NAME_OF = {m['id']: m['name'] for m in DEX.rentals + DEX.bosses}
 # names as the silhouette library stores them: the form in front ("Galarian Stunfisk"), so forms are told apart
 FULL_NAME = {m['id']: ((m.get('form') or '') + ' ' + m['name']).strip() for m in DEX.rentals + DEX.bosses}
@@ -400,6 +402,7 @@ class Run:
             self.save_stats()
         self.fight_no, self.fresh, self.turn, self.in_cmd = 0, True, 0, False
         self.foes, self.bosses, self.boss_rows = {}, [], []
+        self.mon_gender = {}    # Pokemon id -> 'f' / 'm' read off draft and swap cards (only species whose female looks different)
         self.genders = {}       # fight number -> 'f' / 'm', from the end screen's symbols (female models and shinies can differ)
         self.boss_type = None
         self.boss_unknown = False   # "Anything is fine" or a friend's lobby: the boss is a mystery until the map shows its type
@@ -719,6 +722,13 @@ class Run:
                     self.down = {n: t for n, t in self.down.items() if n.lower() != self.my_name.lower()}
                 self.hp, self.hpmax, ch = hp, mx, True
         return ch
+
+    def set_genders(self, gs):
+        for i, g in gs.items():
+            if self.mon_gender.get(i) != g:
+                self.mon_gender[i] = g
+                event('gender', mon=i, gender=g, why='card icon')
+                self.bump()
 
     def got_caught(self, names, genders):
         """The end screen: each capsule's name and gender symbol. Match the names to this run's foes (by fight)."""
@@ -1230,7 +1240,7 @@ class Run:
                              me_down=self.me_down(), down=sorted(self.down)),
                   route=dict(b.get('route') or dict(labels=[]), hearts=self.hearts()), map=b.get('map'), party=self.party(b),
                   encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor')) if screen == 'items' and self.items else b.get('encounter'),
-                  swap=self.swap, catch=None, sil_checks=self.sil_checks, genders=self.genders, lobby=self.lobby, results=self.results,
+                  swap=self.swap, catch=None, sil_checks=self.sil_checks, genders=self.genders, mon_gender=self.mon_gender, lobby=self.lobby, results=self.results,
                   phase='scientist' if screen == 'scientist' else self.phase,
                   taken=[self.chosen.get(str(f)) for f in range(3)], glow=[self.glow.get(str(f)) for f in range(3)])   # (screen was already turned into 'scientist' above: run 10 showed nothing)
         rh = (b.get('route') or {}).get('hearts')
@@ -1622,10 +1632,14 @@ class Reader2:
         if key == 'pick':
             t = o.rec(img, PICK_NAME + PICK_MOVES + PICK_DECIDER)
             opts = []
+            gs = {}
             for k in range(3):
                 mon = card_mon(t[k], t[3 + 4 * k:7 + 4 * k])
                 if mon:
                     opts.append(dict(id=mon['id'], name=mon['name'], slot=k))
+                    g = GENDERS.guess(img, gender_mod.icon_box(PICK_NAME[k]), mon['dex']) if GENDERS.has_female(mon['dex']) else None
+                    if g:
+                        gs[mon['id']] = g
             m = re.search(r"(.+?)\s*is deciding", t[-1])
             r = dict(options=opts, decider=m.group(1).strip() if m else None, players=[], picks={})
             with RUN.lock:
@@ -1634,6 +1648,7 @@ class Reader2:
                     RUN.my_name = r['decider']     # a cursor on the cards means it is your turn: the one deciding is you
                     event('my_name', name=RUN.my_name)
                 RUN.got_pick(r, None)
+                RUN.set_genders(gs)
             event('pick', decider=r['decider'], offer=[(x['id'], x['slot']) for x in opts])
             return True
         if key == 'pickp':
@@ -1653,8 +1668,15 @@ class Reader2:
             return True
         if key == 'swap':
             t = o.rec(img, SWAP_NAME + SWAP_MOVES)
-            cards = [(lambda m: m['id'] if m else None)(card_mon(t[k], t[2 + 4 * k:6 + 4 * k], DEX.rentals + DEX.bosses)) for k in range(2)]
+            mons = [card_mon(t[k], t[2 + 4 * k:6 + 4 * k], DEX.rentals + DEX.bosses) for k in range(2)]
+            cards = [m['id'] if m else None for m in mons]
+            gs = {}
+            for k, m in enumerate(mons):
+                g = GENDERS.guess(img, gender_mod.icon_box(SWAP_NAME[k]), m['dex']) if m and GENDERS.has_female(m['dex']) else None
+                if g:
+                    gs[m['id']] = g
             with RUN.lock:
+                RUN.set_genders(gs)
                 ch = RUN.got_swap(cards, (RUN.swap or {}).get('msg', ''))
             if ch:
                 event('swap', cards=cards)
