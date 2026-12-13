@@ -328,7 +328,9 @@ class Ocr:
 
 
 # ---- what the reader knows about the run -----------------------------------------------------------------------------------
-DEFAULT = dict(me=None, boss=None, boss_unknown=False, humans=1, real={}, allies=[None, None, None], types={}, chosen=[], row=None)
+BOSS_TYPES = ['normal', 'fire', 'water', 'grass', 'electric', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock',
+              'ghost', 'dragon', 'dark', 'steel', 'fairy']
+DEFAULT = dict(me=None, boss=None, boss_unknown=False, boss_type=None, humans=1, real={}, allies=[None, None, None], types={}, chosen=[], row=None)
 
 
 class Run:
@@ -344,7 +346,7 @@ class Run:
         self.new_run()
         self.load()
 
-    KEEP = ('fight_no', 'turn', 'foes', 'bosses', 'boss_rows', 'boss_unknown', 'pick', 'cards', 'me', 'me_name', 'moves', 'base_moves', 'foe', 'items', 'swap', 'dyn',
+    KEEP = ('fight_no', 'turn', 'foes', 'bosses', 'boss_rows', 'boss_unknown', 'boss_type', 'pick', 'cards', 'me', 'me_name', 'moves', 'base_moves', 'foe', 'items', 'swap', 'dyn',
             'chosen', 'glow', 'sil_checks', 'my_name', 'lobby', 'phase', 'results', 'map_rows',
             'faints', 'storm', 'storm_free', 'faint_pend', 'map_hearts', 'down', 'mates_hp')
 
@@ -382,7 +384,7 @@ class Run:
             rec = dict(t=time.strftime('%Y-%m-%d %H:%M'), map=os.path.basename(os.path.dirname(lf)) if lf else None,
                        types=[[c.get('type') for c in r] for r in self.map_rows], links=lair.get('links'), cross=lair.get('cross'),
                        events=lair.get('events'), boss=self.ctl.get('boss') or (self.bosses[0] if len(self.bosses) == 1 else None),
-                       boss_type=getattr(self, 'boss_type', None), path=[self.chosen.get(str(f)) for f in range(3)],
+                       boss_type=self.ctl.get('boss_type') or getattr(self, 'boss_type', None), path=[self.chosen.get(str(f)) for f in range(3)],
                        foes=dict(self.foes), results={k: v.get('state') for k, v in (self.results or {}).items()},
                        hearts_lost=getattr(self, 'faints', None), players=(self.pick or {}).get('players'), picks=(self.pick or {}).get('picks'))
             with open(os.path.join(HERE, 'diag', 'lair_stats.jsonl'), 'a') as fh:
@@ -406,6 +408,8 @@ class Run:
         self.mon_gender = {}    # Pokemon id -> 'f' / 'm' read off draft and swap cards (only species whose female looks different)
         self.genders = {}       # fight number -> 'f' / 'm', from the end screen's symbols (female models and shinies can differ)
         self.boss_type = None
+        if isinstance(getattr(self, 'ctl', None), dict):
+            self.ctl['boss_type'] = None     # a type set by hand is for one den only
         self.boss_unknown = False   # "Anything is fine" or a friend's lobby: the boss is a mystery until the map shows its type
         self.map_rows = None    # the lair's types, latched from the first full read (snapshot)
         self.lair_types = {}    # (row, path) -> type, read off the stitched map (lair_types)
@@ -458,7 +462,7 @@ class Run:
     def patch(self, p):
         with self.lock:
             if p.get('new_run'):
-                self.ctl.update(types={}, chosen=[], row=None)
+                self.ctl.update(types={}, chosen=[], row=None, boss_type=None)
                 self.new_run()
             for k in DEFAULT:
                 if k in p:
@@ -968,8 +972,12 @@ class Run:
         event('map_msg', msg=msg)
         m = re.search(r'strong (\w+)-type reaction', msg, re.I)
         if m:
-            self.boss_type = m.group(1).lower()     # the den's boss: the only hint with "Anything is fine" or a friend's lobby
-            event('boss_type', type=self.boss_type, why='map message')
+            # the den's boss: the only hint with "Anything is fine" or a friend's lobby. OCR drops letters ("Electic", Dec 13), which
+            # matched no legendary at all: snap it to the nearest real type, else leave it to the map's boss label
+            hit = difflib.get_close_matches(m.group(1).lower(), BOSS_TYPES, 1, 0.6)
+            if hit:
+                self.boss_type = hit[0]
+                event('boss_type', type=self.boss_type, why='map message', read=m.group(1))
         if re.search(r'scientist|swapping your current|rental Pok', msg, re.I):
             self.scientist_t = time.time()
         m = re.search(r"case\W+([A-Za-z0-9_\-]{2,12})\W+I guess I'?ll let\s*you borrow my (.+?) this", msg, re.I)
@@ -1141,11 +1149,16 @@ class Run:
         event('pp_spent', move=m.group(1), left=best['pp'])
         self.bump()
 
+    def auto_boss_type(self):
+        """The boss's type as read: the map's "strong X-type reaction", else the boss label at the top of the map."""
+        lab = difflib.get_close_matches((self.lair_types.get((3, 0)) or '').lower(), BOSS_TYPES, 1, 0.6)
+        return getattr(self, 'boss_type', None) or (lab[0] if lab else None)
+
     def boss_cands(self, b):
         """The legendaries this den can hold. Known outright when you picked one on the boss list (or once it appears). With
         "Anything is fine" or a friend's lobby only its type is known (the map's top label, "strong X-type reaction"): every
         legendary of that type, the ones the boss list offered first."""
-        bt = getattr(self, 'boss_type', None) or (self.lair_types.get((3, 0)) or '').lower() or None
+        bt = self.ctl.get('boss_type') or self.auto_boss_type()   # set by hand wins
         mons = {m['id']: m for m in DEX.bosses}
         cb = self.ctl.get('boss')
         unknown = self.boss_unknown or bool(self.ctl.get('boss_unknown'))
@@ -1315,7 +1328,7 @@ class Run:
             battle = dict(foe=nxt or self.foe, foe_hp=None if nxt else getattr(self, 'foe_hp', None), me=self.me, hp=self.hp, hpmax=self.hpmax, moves=moves, move_menu=v['kind'] == 'move_menu',
                           cmd_menu=v['kind'] == 'cmd_menu', max_moves=bool(v.get('maxed')) and v['kind'] == 'move_menu',
                           dynamax_pos=dict(x=S.DMAX_BTN[0], y=S.DMAX_BTN[1]), msg=self.msg, t=self.battle_t)
-        st = dict(screen=screen, updated=v['t'], seq=self.seq, fight_no=self.fight_no, bosses=self.boss_cands(b),
+        st = dict(screen=screen, updated=v['t'], seq=self.seq, fight_no=self.fight_no, bosses=self.boss_cands(b), boss_type_auto=self.auto_boss_type(),
                   pick=self.pick, battle=battle,
                   fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
                              me_down=self.me_down(), down=sorted(self.down)),

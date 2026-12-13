@@ -188,7 +188,7 @@
       </section>
     </div>
     <div class="col">
-      <section class="panel" style="flex:none"><h3>Final boss</h3><div class="bosses" id="bossChips"></div><div style="margin-top:10px;display:flex;gap:8px"><select id="boss" style="flex:1"></select><button id="bossUnk" title="The boss is not known (Anything is fine, a friend's lobby)">? Unknown</button></div></section>
+      <section class="panel" style="flex:none"><h3>Final boss</h3><div class="bosses" id="bossChips"></div><div style="margin-top:10px;display:flex;gap:8px"><select id="boss" style="flex:1"></select><select id="bossType" title="The boss's type, if the map's was misread" style="width:150px"></select><button id="bossUnk" title="The boss is not known (Anything is fine, a friend's lobby)">? Unknown</button></div></section>
       <section class="panel" style="flex:none"><h3>My Pokémon <span class="tag dim" id="meNote"></span></h3><div id="meCard" class="mon" style="margin-bottom:10px"></div><select id="me"></select></section>
       <section class="panel" style="flex:none"><h3>Players</h3><div id="who" class="fix"></div><div id="countRow" class="fix"><span class="l">People</span><span id="humans"></span></div><div class="dim" style="font-size:14px">Real players are the names seen in the lobby while you invite others. Tap a name to switch real / CPU.</div></section>
       <section class="panel" style="flex:1"><h3>Corrections</h3>
@@ -487,6 +487,13 @@ function drawSide(s) {
   setHTML($('bossChips'), bl.map((b) => `<button class="boss ${ctl.boss === b ? 'on' : ''}" data-b="${b}">${spr(b, 72, false)}${esc(MON[b] ? MON[b].name : b)}</button>`).join('') || '<div class="dim">Read from the boss list, or choose below.</div>');
   opts($('boss'), data.bosses, ctl.boss || '', ctl.boss_unknown ? '? unknown boss' : '— choose the boss —');
   $('bossUnk').classList.toggle('on', !!ctl.boss_unknown);
+  // the boss's type by hand (the map's "strong X-type reaction" can be misread): plans against every legendary of that type
+  const bt = $('bossType'), btv = ctl.boss_type || '', autoT = s.boss_type_auto;
+  const btKey = btv + '|' + (autoT || '');
+  if (bt.dataset.k !== btKey) {
+    bt.dataset.k = btKey;
+    bt.innerHTML = `<option value="">${autoT ? 'type: ' + esc(autoT) + ' (map)' : 'type: ?'}</option>` + Object.keys(TCOL).map((t) => `<option value="${t}" ${t === btv ? 'selected' : ''}>type: ${t}</option>`).join('');
+  }
   const players = (s.pick && s.pick.players) || [], picks = (s.pick && s.pick.picks) || {}, seen = picks[players[0]];
   const me = (j.control && j.control.me) || seen;
   setHTML($('meCard'), me ? monBlock(me, 80) : '<div class="dim">Not known yet: it fills in from the draft or the battle screen.</div>');
@@ -594,6 +601,7 @@ document.addEventListener('click', (e) => {
   else if (t.id === 'scanBtn') { const b = $('lairBox'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; }
 });
 $('me').onchange = (e) => post({ me: e.target.value || null });
+$('bossType').onchange = (e) => post({ boss_type: e.target.value || null });
 $('boss').onchange = (e) => post(e.target.value ? { boss: e.target.value, boss_unknown: false } : { boss: null });
 
 // share what this console learnt: a zip in exports/ to attach to a new GitHub issue
