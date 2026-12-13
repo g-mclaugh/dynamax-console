@@ -1208,7 +1208,17 @@ class Run:
                 self.pick.setdefault('picks', {})[who] = got
                 event('team_swap', who=who, mon=got); self.fresh_mon(who)
         if cards[1] and self.fight_no:
-            self.foes.setdefault(str(self.fight_no), cards[1])
+            n = str(self.fight_no)
+            old = self.foes.get(n)
+            if old and old != cards[1] and NAME_OF.get(old) == NAME_OF.get(cards[1]):
+                # the swap card's moves tell the form (Dec 13: the fight read Mr. Mime, the card showed Galarian Mr. Mime): the card wins,
+                # and the silhouette saved under the wrong form moves to the right one
+                self.foes[n] = cards[1]
+                if self.foe == old:
+                    self.foe = cards[1]
+                event('foe_form', fight=self.fight_no, was=old, now=cards[1], why='swap card')
+                threading.Thread(target=relabel, args=(self.fight_no, old, cards[1]), daemon=True).start()
+            self.foes.setdefault(n, cards[1])
         if s != self.swap:
             self.swap = s
             return True
@@ -1789,6 +1799,42 @@ def teach(n, foe, attempt=0):
         event('teach', **chk)
     except Exception as e:
         print('teach:', e)
+
+
+def relabel(n, old, new):
+    """Fight n's silhouette (and this run's views of that spot) were saved under the wrong form: move them to the right one."""
+    try:
+        with RUN.lock:
+            chk = next((c for c in RUN.sil_checks if c['fight'] == n), None)
+        if not chk or not chk.get('img'):
+            return
+        clean = lambda nm: ''.join(ch for ch in nm.strip() if ch.isalnum() or ch in " -'.").strip()
+        src_sp, dst_sp = clean(FULL_NAME[old]), clean(FULL_NAME[new])
+        root = os.path.join(BRIDGE_DIR, 'silhouettes')
+        src = os.path.join(root, chk['img'])
+        if not chk['img'].startswith(src_sp + '/') or not os.path.exists(src):
+            return
+        d = os.path.join(root, dst_sp)
+        os.makedirs(d, exist_ok=True)
+        k = len([x for x in os.listdir(d) if x.endswith('.png')]) + 1
+        while os.path.exists(os.path.join(d, '%02d.png' % k)):
+            k += 1
+        os.replace(src, os.path.join(d, '%02d.png' % k))
+        tag = view_tag()
+        moved = 0
+        for p in glob.glob(os.path.join(root, src_sp, '_views', '%s_%s_*.png' % (tag, chk['spot']))):
+            os.makedirs(os.path.join(d, '_views'), exist_ok=True)
+            os.replace(p, os.path.join(d, '_views', os.path.basename(p)))
+            moved += 1
+        st = BSTATE['state']
+        if st is not None and getattr(st, 'lib', None):
+            st.lib.load()
+        with RUN.lock:
+            chk.update(foe=FULL_NAME[new], img='%s/%02d.png' % (dst_sp, k), lib_n=k)
+            RUN.bump()
+        event('relabel', fight=n, was=src_sp, now=dst_sp, views=moved)
+    except Exception as e:
+        print('relabel:', e)
 
 
 def card_mon(name, move_lines, pool=None):

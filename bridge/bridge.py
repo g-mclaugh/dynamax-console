@@ -916,6 +916,7 @@ def main():
         print('silhouette saved: %s (spot %d%s)' % (name, f + 1, 'ABCD'[k]))
         return True
     state.label = label
+    state.lib = lib     # the console moves a silhouette when a foe's form turns out wrong (it reloads this)
 
     def new_run():
         """The console saw a new run start (or you pressed New run): forget the last lair; the next map frame starts a new read."""
