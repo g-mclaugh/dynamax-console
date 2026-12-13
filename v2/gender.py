@@ -63,3 +63,17 @@ def icon_box(name_box):
     """The card's model sits just above its name line."""
     x0, y0, x1, y1 = name_box
     return (940, y0 - 106, 1050, y0 + 4)
+
+
+def render_scores(gd, img, stems):
+    """Trial (logged only, not used yet): how close the colours of the foe's big model are to each form's sprite. Lower = closer.
+    The foe stands in the middle of the battle screen, Dynamaxed with a red glow and a storm behind, so this may not tell forms
+    apart; the logs will say."""
+    h, w = img.shape[:2]
+    k = w / 1920.0
+    c = img[int(40 * k):int(640 * k), int(760 * k):int(1500 * k)]
+    hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV)
+    sky = ((hsv[..., 0] > 125) & (hsv[..., 0] < 175) & (hsv[..., 1] > 60))      # the storm's purple and pink
+    m = (~sky).astype(np.uint8) * 255
+    hc = gd._hist(c, m)
+    return {st: round(float(cv2.compareHist(hc, gd._ref(st), cv2.HISTCMP_BHATTACHARYYA)), 3) for st in stems if st in gd.idx}

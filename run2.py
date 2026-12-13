@@ -62,6 +62,7 @@ REPO_URL = 'https://github.com/g-mclaugh/dynamax-console'
 ISSUE_URL = REPO_URL + '/issues/new?template=silhouettes.yml'
 DEX = bridge.Dex(DATA)
 GENDERS = gender_mod.Genders(WEB)
+FORM_STEM = {'026-a': '0026-1', '028-a': '0028-1', '051-a': '0051-1', '053-a': '0053-1', '105-a': '0105-1', '110-g': '0110-1', '122-g': '0122-1', '264-g': '0264-1', '618-g': '0618-1', '745-m': '0745-1', '550-b': '0550-1', '423-e': '0423-1'}   # sprite sheet names of regional forms (same table as control.html FORM_SPRITE)
 NAME_OF = {m['id']: m['name'] for m in DEX.rentals + DEX.bosses}
 # names as the silhouette library stores them: the form in front ("Galarian Stunfisk"), so forms are told apart
 FULL_NAME = {m['id']: ((m.get('form') or '') + ' ' + m['name']).strip() for m in DEX.rentals + DEX.bosses}
@@ -608,6 +609,19 @@ class Run:
                 self.ctl['boss'], self.bosses, self.boss_unknown = None, [], True
                 event('boss', boss=None, bosses=[], unknown=True, why='no boss list before this draft')
             self.save_ctl()
+        if kind == 'cmd_menu' and self.foe and getattr(self, 'render_fight', None) != self.fight_no:
+            self.render_fight = self.fight_no
+            cur = next((x for x in DEX.rentals + DEX.bosses if x['id'] == self.foe), None)
+            forms = self.forms_of(cur)
+            if len(forms) > 1:
+                try:
+                    stems = {m['id']: FORM_STEM.get(m['id'], '%04d' % m['dex']) for m in forms}
+                    sc = gender_mod.render_scores(GENDERS, img, list(stems.values()))
+                    event('form_render', fight=self.fight_no, foe=self.foe, scores={i: sc.get(st) for i, st in stems.items()})
+                    if A.log:
+                        save_frame(img, 'form')
+                except Exception as e:
+                    report('form_render', e)
         if kind in ('map', 'pick') and time.time() - getattr(self, 'kind_since', 0) > (0.3 if A.replay else 1.5):
             self.fresh = True
             res = self.results.get(str(self.fight_no)) or {}
@@ -996,14 +1010,42 @@ class Run:
         if len(rows) <= f or not rows[f]:
             return mon
         k = self.chosen.get(str(f))
+        if k is None:
+            k = self.glow.get(str(f))      # the fight's intro comes before teach() sets chosen: the map's glow already says it
         hint = {str(rows[f][k].get('type', '')).lower()} if k is not None and k < len(rows[f]) else {str(c.get('type', '')).lower() for c in rows[f]}
         fit = [m for m in forms if {t.lower() for t in m['types']} & hint]
+        why = 'map type'
+        if len(fit) > 1 and k is not None:
+            # both forms fit the type (Mr. Mime / Galarian Mr. Mime on a Psychic spot): the spot's silhouette, when it is sure
+            sil = self.form_by_silhouette(fit, f, k)
+            if sil:
+                fit, why = [sil], 'silhouette'
         if len(fit) == 1 and fit[0]['id'] != mon['id']:
             if getattr(self, 'form_logged', None) != (f, fit[0]['id']):
                 self.form_logged = (f, fit[0]['id'])
-                event('foe_form', name=mon['name'], was=mon['id'], now=fit[0]['id'], why='map type')
+                event('foe_form', name=mon['name'], was=mon['id'], now=fit[0]['id'], why=why)
             return fit[0]
         return mon
+
+    def form_by_silhouette(self, forms, f, k):
+        """The form whose name the library gave spot (f, k) with a sure score (>= 0.78, 0.06 ahead of the other forms), else None."""
+        try:
+            lair = ((bridge_snapshot() or {}).get('map') or {}).get('lair') or {}
+            g = (lair.get('spots') or [])[f][k] or []
+        except (IndexError, TypeError):
+            return None
+        best = {}
+        for x in g:
+            for m in forms:
+                if str(x.get('name', '')).lower() == FULL_NAME[m['id']].lower():
+                    best[m['id']] = max(best.get(m['id'], 0), float(x.get('score') or 0))
+        if not best:
+            return None
+        top = max(best, key=best.get)
+        rest = max([v for i, v in best.items() if i != top], default=0)
+        if best[top] >= 0.78 and best[top] - rest >= 0.06:
+            return next(m for m in forms if m['id'] == top)
+        return None
 
     def form_from_log(self, msg):
         """'The opposing Persian used Dark Pulse!': a move only one form knows settles which form the foe is."""
@@ -1856,7 +1898,7 @@ def save_frame(img, kind):
         d = os.path.join(A.log, 'frames2')
         os.makedirs(d, exist_ok=True)
         cv2.imwrite(os.path.join(d, time.strftime('%H%M%S_') + kind + '.jpg'), cv2.resize(img, (960, 540)), [cv2.IMWRITE_JPEG_QUALITY, 70])
-        fs = sorted(glob.glob(os.path.join(d, '*.jpg')))
+        fs = sorted(glob.glob(os.path.join(d, '*.jpg')), key=os.path.getmtime)   # by time saved: names sort a morning before last night
         for f in fs[:-300]:
             os.remove(f)
     except Exception:
