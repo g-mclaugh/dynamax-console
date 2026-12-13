@@ -197,6 +197,7 @@ function compute(s, ctl, data, foes) {
         const steps = adviseMap.best.steps || [], from = adviseMap.from || 0;
         res.stepInfo = {};
         steps.forEach((st, i) => { res.stepInfo[from + i] = { strength: Math.round(st.strength), event: st.event || null, faints: st.faints || 0 }; });
+        LAST_ROUTE.events = res.stepInfo;     // the encounter before each fight on the route (a scientist next changes the swap advice)
         const optName = (f, k) => { const o = stages[f] && stages[f].options[k]; return o ? (o.monGuess || (o.type ? o.type[0].toUpperCase() + o.type.slice(1) : 'unread')) : '?'; };
         let alt = null;
         if (adviseMap.fork >= 0) { const bk = res.path[adviseMap.fork]; for (const [k, sc] of res.byOption) if (k !== bk && (!alt || sc > alt.score)) alt = { k, score: sc }; }
@@ -424,8 +425,18 @@ function computeSwap(s, ctl, data, foes) {
   // after the legendary the run is over: nothing to swap to
   if ((s.fight_no || 0) >= 4) { res.why = 'The legendary is the last fight: nothing to swap.'; res.boss = true; return res; }
   const cand = adv.mon((foes || {})[String(s.fight_no || 0)]);
-  const plan = teamPlan(s, ctl, adv), team = buildTeam(s, ctl, adv);
+  // everyone at full HP: HP comes back over the run (berries, revives), and each console reads only its own HP exactly, so with
+  // the bars every player's console said someone else should take it (Dec 13). PP is each Pokemon's full PP for the same reason.
+  const plan = teamPlan(s, ctl, adv), team = buildTeam(s, ctl, adv).map((m) => Object.assign({}, m, { hp: 'full' }));
   if (!cand) { res.why = 'Foe of this fight not known.'; return res; }
+  const takenBy = s.swap && s.swap.taken_by;
+  if (takenBy) {
+    // already decided ("Gamey decided to take the newly caught Claydol"): the team has changed, so don't advise again
+    const myName0 = (s.pick && s.pick.players && s.pick.players[0]) || '';
+    res.ok = true; res.name = cand.name; res.candId = cand.id; res.taken = { name: takenBy, me: !!myName0 && nrm(takenBy) === nrm(myName0) };
+    res.who = null; res.people = []; res.whyList = []; res.verdict = 'taken';
+    return res;
+  }
   if (!plan) { res.why = 'No boss chosen (control page).'; return res; }
   if (!team.some((m) => m.mon)) { res.why = 'Your Pokémon is not known (control page).'; return res; }
   const r = adv.adviseSwap(cand.id, team, plan, 'claim');
@@ -440,6 +451,16 @@ function computeSwap(s, ctl, data, foes) {
   const top = r.eligible[0];
   res.candId = cand.id;
   res.who = top && (r.verdict === 'take' || (r.verdict === 'maybe' && top.gain > 0)) ? { name: top.member.kind === 'me' ? myName : top.member.name || 'Teammate', me: top.member.kind === 'me', gain: Math.round(top.gain), close: r.verdict !== 'take' } : null;
+  // a scientist next on the route: whoever takes it would trade it straight away if most rentals beat it, so taking it is pointless
+  const n = s.fight_no || 0, ev = LAST_ROUTE && LAST_ROUTE.events && LAST_ROUTE.events[n];
+  if (res.who && top && ev && ev.event === 'scientist') {
+    const after = team.map((m) => (m === top.member ? Object.assign({}, m, { mon: cand.id }) : m));
+    const sc = adv.adviseScientist(after, plan), row = sc.rows.find((x) => x.member.id === top.member.id);
+    if (row && row.better >= 0.6) {
+      res.skip = `A scientist comes next on the route, and ${Math.round(row.better * 100)}% of rentals beat ${cand.name}: ${res.who.me ? 'you' : res.who.name} would trade it there anyway.`;
+      res.who = null;
+    }
+  }
   return res;
 }
 
@@ -465,11 +486,17 @@ function computeTeam(s, ctl, data, foes, memo) {
     else if (foe && s.fight_no > 0) {
       try {
         const f = s.fight || {};
-        const r = adv.adviseBattle({ me: adv.mon(m.mon), hp: m.hp, foe, turn: Math.max(1, f.turn || 1), dyn: 'unavailable', allies: 3, humans: humansOf(s, ctl) - 1,
+        const mx = !!(f.dynamax && f.dynamax.mate && m.name && nrm(f.dynamax.mate) === nrm(m.name));   // they Dynamaxed (seen in the battle log)
+        const r = adv.adviseBattle({ me: adv.mon(m.mon), hp: m.hp, foe, turn: Math.max(1, f.turn || 1), dyn: mx ? 'active' : 'unavailable', allies: 3, humans: humansOf(s, ctl) - 1,
           pp: null, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
           foeStatus: f.foe_status || null, twice: !!f.weak });
         const p = r.rows.find((x) => x.pick) || r.rows[0];
-        row.move = p ? p.move : null; row.label = p ? p.label : null; row.tag = p && p.tags ? p.tags[0] || '' : '';
+        row.move = p ? p.move : null; row.label = p ? (mx && p.cat !== 'status' ? p.maxName || p.move : mx ? 'Max Guard' : p.label) : null;
+        row.tag = p && p.tags ? p.tags[0] || '' : '';
+        // why not the super-effective move (the advisor's note), shortened: "beats Max Darkness (~21% vs ~19% of its HP)"
+        const se = (r.notes || []).map((t) => t.match(/ over super-effective (.+?): it still hits harder \(~(\d+)% of its HP vs ~(\d+)%/)).find(Boolean);
+        if (se) row.tag = `hits harder than super-effective ${se[1]} (${se[2]}% vs ${se[3]}%)`;
+        if (mx && p) row.tag = `from ${p.move}` + (row.tag ? ' · ' + row.tag : '');
         row.alts = r.rows.filter((x) => x !== p && !x.out).sort((a, b2) => b2.score - a.score).slice(0, 1).map((x) => x.move);
       } catch (e) { row.why = 'advisor error: ' + e.message; }
     }

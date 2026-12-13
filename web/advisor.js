@@ -200,7 +200,7 @@ var DMX = (() => {
     { name: "Sitrus Berry", pool: true, text: "restores 25% HP once when you drop below half", apply: (m) => ({ ...m, takenMult: taken(m, 0.92) }) },
     { name: "Lum Berry", pool: true, text: "cures one status condition", apply: (m) => ({ ...m, takenMult: taken(m, 0.97) }) },
     { name: "Leppa Berry", pool: true, text: "restores 10 PP once a move runs out", apply: (m) => ({ ...m, leppa: true }) },
-    { name: "Life Orb", pool: true, text: "attacks hit 30% harder, but you lose 10% HP each time", apply: (m) => ({ ...m, outMult: out(m, 1.3), takenMult: taken(m, 1.08) }) },
+    { name: "Life Orb", pool: true, text: "attacks hit 30% harder, but you lose 10% HP each time", apply: (m) => ({ ...m, outMult: out(m, 1.3), selfHit: 0.1 }) },
     { name: "Expert Belt", pool: true, text: "super effective moves hit 20% harder", apply: (m) => ({ ...m, seMult: 1.2 }) },
     { name: "Muscle Band", pool: true, text: "physical moves hit 10% harder", apply: (m) => ({ ...m, mods: { ...m.mods, atk: 1.1 } }) },
     { name: "Wise Glasses", pool: true, text: "special moves hit 10% harder", apply: (m) => ({ ...m, mods: { ...m.mods, spa: 1.1 } }) },
@@ -303,6 +303,7 @@ var DMX = (() => {
   var twoTurnLabel = (n) => ["Hyper Beam", "Giga Impact"].includes(n) ? "two-turn move: you lose the next turn recharging" : SEMI_INVULNERABLE.has(n) ? "two-turn move: you hide this turn and hit next turn" : "two-turn move: charges this turn, hits next turn";
   var sigmoid = (x) => 100 / (1 + Math.exp(-x));
   var mean = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
+  var hpStat = (m) => statsAt(m)[0];
   var Advisor = class {
     constructor(d) {
       this.d = d;
@@ -333,7 +334,18 @@ var DMX = (() => {
       if (!asMax && TWO_TURN.has(mv.name)) v *= SEMI_INVULNERABLE.has(mv.name) ? 0.65 : 0.55;
       if (!asMax && failsNow(mv.name, { turn: 2, ...now, myTypes: me.types, foeTypes: foe.types })) v = 0;
       if (!asMax && mv.name === "Sucker Punch") v *= 0.8;
-      return { v, h };
+      let doubled = false;
+      if (!asMax && ["Payback", "Revenge", "Avalanche"].includes(mv.name) && statsAt(me)[5] < statsAt(foe)[5]) {
+        v *= mv.name === "Payback" ? 2 : 1.35;
+        doubled = mv.name === "Payback";
+      }
+      let self = 0;
+      if (!asMax && h.frac > 0) {
+        if ((mv.drain ?? 0) < 0) self += h.frac * hpStat(foe) / statsAt(me)[0] * (-mv.drain / 100);
+        if (me.selfHit) self += me.selfHit;
+        if (self > 0) v *= 1 - Math.min(0.5, 0.6 * self);
+      }
+      return { v, h, self, doubled };
     }
     /** Spread moves from the foe that would hit your whole team. */
     foeSpread(foe) {
@@ -895,6 +907,14 @@ var DMX = (() => {
         else if (src.h.mult >= 2) tags.push(`super effective ${multLabel(src.h.mult)}`);
         else if (src.h.mult < 1) tags.push(`resisted ${multLabel(src.h.mult)}`);
         if (src.h.stab) tags.push("STAB");
+        if (!maxed && src.doubled) tags.push("power doubled: the foe moves first");
+        if (!maxed && src.self >= 0.02) {
+          const pct = Math.round(src.self * 100);
+          if (src.self >= hpNow * 0.98) {
+            score *= 0.5;
+            tags.unshift(`recoil (~${pct}% of your HP) could knock you out`);
+          } else tags.push(`you lose ~${pct}% HP`);
+        }
         const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types });
         if (fail) {
           score = 0;
@@ -974,6 +994,19 @@ var DMX = (() => {
       const resting = pend?.kind === "recharge";
       const struggle = !resting && (!top || top.cat !== "status" && top.score <= 0 || rows.every((r) => r.out));
       const headline = resting ? `Rest: you can\u2019t move after ${rows[pend.k]?.move ?? "that move"}` : struggle ? "Out of PP: you will Struggle" : maxed ? top.cat === "status" ? `Use Max Guard` : `Use ${top.maxName ?? top.move}` : top.cat === "status" ? `Use ${top.move} (${(top.kind || "support").toLowerCase()})` : `Use ${top.move}`;
+      const whySE = () => {
+        if (!top || top.cat === "status" || (top.mult ?? 1) >= 2 || resting) return "";
+        const se = rows.filter((r) => !r.out && r.cat !== "status" && (r.mult ?? 1) >= 2).sort((a, b) => b.score - a.score)[0];
+        if (!se || !top.dmg || !se.dmg) return "";
+        const nm = (r) => maxed ? r.maxName ?? r.move : r.move;
+        const pc = (x) => `${Math.round(x * 100)}%`;
+        const pw = (r) => {
+          const mv = this.move(r.move);
+          return maxed ? maxPower(mv.power || 70, mv.type) : mv.power;
+        };
+        const why = top.dmg > se.dmg ? `it still hits harder (~${pc(top.dmg)} of its HP vs ~${pc(se.dmg)}: power ${pw(top)}${top.tags.includes("STAB") ? " with STAB" : ""} vs ${pw(se)})` : se.tags.find((t) => /save PP|knock you out|lose ~/.test(t)) || "it scores better overall";
+        return `${nm(top)} over super-effective ${nm(se)}: ${why}.`;
+      };
       const notes = [
         race ? `Turn limit: ${i.foe.name} needs ~${Math.ceil(needTurns)} more turns at this pace, only ${remaining} left (then everyone is blown out). Strongest attacks only.` : close ? `Turn ${i.turn}/${TURN_LIMIT}: ~${Math.ceil(needTurns)} turns of damage still needed, ${remaining} left. Keep attacking.` : "",
         me.lock ? "You hold a Choice item: you stay locked into the first move you use, so open with your best one. Dynamax unlocks you." : "",
@@ -983,7 +1016,8 @@ var DMX = (() => {
         pressure ? `${i.foe.name} has Pressure: each move aimed at it costs 2 PP.` : "",
         i.status === "slp" || i.status === "frz" ? `You are ${i.status === "slp" ? "asleep" : "frozen"}: you will probably not move this turn.` : "",
         i.status === "par" ? "Paralysed: a 1 in 4 chance to lose the turn." : "",
-        i.status === "brn" && rows.some((r) => r.pick && r.cat === "physical") ? "Burned: your physical attacks do half damage." : ""
+        i.status === "brn" && rows.some((r) => r.pick && r.cat === "physical") ? "Burned: your physical attacks do half damage." : "",
+        whySE()
       ].filter(Boolean);
       return {
         headline,

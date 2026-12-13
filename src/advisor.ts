@@ -1,4 +1,4 @@
-import { basePP, canSleep, displayName, hit, isSpread, maxMoveFor, statsAt, typeMult, withStages, DYNAMAX_HP, FOE_HP, multLabel } from './calc';
+import { basePP, canSleep, displayName, hit, isSpread, maxMoveFor, maxPower, statsAt, typeMult, withStages, DYNAMAX_HP, FOE_HP, multLabel } from './calc';
 import { withItem, ITEM_BY_NAME, POOL_NAMES } from './items';
 import { HP_FRAC, LIVES, isFilled, type RouteEvent, type RouteOption, type RouteStage, type DexData, type HpState, type Member, type Mon, type Move, type NextInfo, type Stages, type Status, type TypeName } from './types';
 
@@ -66,6 +66,8 @@ const twoTurnLabel = (n: string) => (['Hyper Beam', 'Giga Impact'].includes(n) ?
 const sigmoid = (x: number) => 100 / (1 + Math.exp(-x));
 const mean = (a: number[]) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
 
+const hpStat = (m: Mon) => statsAt(m)[0];
+
 export class Advisor {
   private mc = new Map<string, number>();
   private gc = new Map<string, number>();
@@ -95,7 +97,20 @@ export class Advisor {
     if (!asMax && TWO_TURN.has(mv.name)) v *= SEMI_INVULNERABLE.has(mv.name) ? 0.65 : 0.55;
     if (!asMax && failsNow(mv.name, { turn: 2, ...now, myTypes: me.types, foeTypes: foe.types })) v = 0;
     if (!asMax && mv.name === 'Sucker Punch') v *= 0.8;
-    return { v, h };
+    // Payback doubles when the foe has moved first, i.e. when you are slower; Revenge/Avalanche only if it hit you (it may target someone else)
+    let doubled = false;
+    if (!asMax && ['Payback', 'Revenge', 'Avalanche'].includes(mv.name) && statsAt(me)[5] < statsAt(foe)[5]) {
+      v *= mv.name === 'Payback' ? 2 : 1.35; doubled = mv.name === 'Payback';
+    }
+    // hurting yourself: recoil (Double-Edge, Brave Bird: a share of the damage dealt, in HP points) and Life Orb (10% a hit).
+    // Max Moves have no recoil. `self` = share of your own max HP lost; each 10% of it costs about 6% of the move's worth.
+    let self = 0;
+    if (!asMax && h.frac > 0) {
+      if ((mv.drain ?? 0) < 0) self += (h.frac * hpStat(foe)) / statsAt(me)[0] * (-(mv.drain as number) / 100);
+      if (me.selfHit) self += me.selfHit;
+      if (self > 0) v *= 1 - Math.min(0.5, 0.6 * self);
+    }
+    return { v, h, self, doubled };
   }
   /** Spread moves from the foe that would hit your whole team. */
   foeSpread(foe: Mon) { return this.damaging(foe).filter(isSpread); }
@@ -613,6 +628,12 @@ export class Advisor {
       else if (src.h.mult >= 2) tags.push(`super effective ${multLabel(src.h.mult)}`);
       else if (src.h.mult < 1) tags.push(`resisted ${multLabel(src.h.mult)}`);
       if (src.h.stab) tags.push('STAB');
+      if (!maxed && src.doubled) tags.push('power doubled: the foe moves first');
+      if (!maxed && src.self >= 0.02) {
+        const pct = Math.round(src.self * 100);
+        if (src.self >= hpNow * 0.98) { score *= 0.5; tags.unshift(`recoil (~${pct}% of your HP) could knock you out`); }
+        else tags.push(`you lose ~${pct}% HP`);
+      }
       const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types });
       if (fail) { score = 0; tags.unshift(fail); }
       if (mv.target === 'all-other-pokemon') tags.push('also hits your allies');
@@ -692,6 +713,18 @@ export class Advisor {
       : maxed
         ? (top.cat === 'status' ? `Use Max Guard` : `Use ${top.maxName ?? top.move}`)
         : top.cat === 'status' ? `Use ${top.move} (${(top.kind || 'support').toLowerCase()})` : `Use ${top.move}`;
+    // the pick is not super effective although a super-effective attack is there: say why (usually raw power or STAB)
+    const whySE = () => {
+      if (!top || top.cat === 'status' || (top.mult ?? 1) >= 2 || resting) return '';
+      const se = rows.filter((r) => !r.out && r.cat !== 'status' && (r.mult ?? 1) >= 2).sort((a, b) => b.score - a.score)[0];
+      if (!se || !top.dmg || !se.dmg) return '';
+      const nm = (r: typeof top) => (maxed ? r.maxName ?? r.move : r.move);
+      const pc = (x: number) => `${Math.round(x * 100)}%`;
+      const pw = (r: typeof top) => { const mv = this.move(r.move); return maxed ? maxPower(mv.power || 70, mv.type) : mv.power; };
+      const why = top.dmg > se.dmg ? `it still hits harder (~${pc(top.dmg)} of its HP vs ~${pc(se.dmg)}: power ${pw(top)}${top.tags.includes('STAB') ? ' with STAB' : ''} vs ${pw(se)})`
+        : se.tags.find((t) => /save PP|knock you out|lose ~/.test(t)) || 'it scores better overall';
+      return `${nm(top)} over super-effective ${nm(se)}: ${why}.`;
+    };
     const notes = [
       race ? `Turn limit: ${i.foe.name} needs ~${Math.ceil(needTurns!)} more turns at this pace, only ${remaining} left (then everyone is blown out). Strongest attacks only.`
         : close ? `Turn ${i.turn}/${TURN_LIMIT}: ~${Math.ceil(needTurns!)} turns of damage still needed, ${remaining} left. Keep attacking.` : '',
@@ -702,7 +735,8 @@ export class Advisor {
       pressure ? `${i.foe.name} has Pressure: each move aimed at it costs 2 PP.` : '',
       i.status === 'slp' || i.status === 'frz' ? `You are ${i.status === 'slp' ? 'asleep' : 'frozen'}: you will probably not move this turn.` : '',
       i.status === 'par' ? 'Paralysed: a 1 in 4 chance to lose the turn.' : '',
-      i.status === 'brn' && rows.some((r) => r.pick && r.cat === 'physical') ? 'Burned: your physical attacks do half damage.' : ''
+      i.status === 'brn' && rows.some((r) => r.pick && r.cat === 'physical') ? 'Burned: your physical attacks do half damage.' : '',
+      whySE()
     ].filter(Boolean);
     return {
       headline, rows, threats, dyn, race, turnsNeeded: needTurns, turnsRemaining: remaining, support: sup.filter((s) => s.k >= 0.3).slice(0, 3), notes,

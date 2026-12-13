@@ -120,7 +120,7 @@
   .mate .what{font-size:15px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mate .hp{width:100%;max-width:100%}
   .mate>div{min-width:0}
-  .mate .adv{min-height:23px;font-size:17px;font-weight:800;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mate .advt{font-size:13px;color:var(--muted,#9aa3b8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mate .adv{min-height:23px;font-size:17px;font-weight:800;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .kind{font-size:12px;font-weight:800;padding:3px 8px;border-radius:8px;letter-spacing:.06em;margin-left:auto;flex:none}
   .kind.human{background:#173b2a;color:#7ff0b0;border:1px solid #2a7a52}
   .kind.cpu{background:#252a3d;color:#9aa4c0;border:1px solid #39405c}
@@ -276,9 +276,11 @@ function drawNow(s) {
       if (sw.boss) {
         const bid = (j.foes || {})['4'] || ctl.boss;
         h = `<div class="hero">${scr === 'catch' ? 'Catch it!' : 'Boss beaten'}</div><div class="dim" style="font-size:18px">The legendary was the last fight: nothing to swap.</div><div style="height:16px"></div><div class="card best">${monBlock(bid, 96)}</div>`;
+      } else if (sw.ok && sw.taken) {
+        h = `<div class="hero">${esc(sw.taken.me ? 'You took ' + sw.name : sw.taken.name + ' took ' + sw.name)}</div><div class="dim" style="font-size:18px">The choice is made.</div><div style="height:14px"></div><div class="card best">${monBlock(f2[String(s.fight_no || 0)], 80)}</div>`;
       } else if (sw.ok) {
         const who = sw.who, head = who ? (who.me ? 'Swap to ' + sw.name : who.name + ' takes ' + sw.name) : 'Nobody takes it';
-        h = `<div class="hero">${esc(head)}</div><div class="dim" style="font-size:18px">${who ? (() => { const w = gainWord(who.gain); return w[0].toUpperCase() + w.slice(1) + (who.me ? ' for you' : ' for ' + esc(who.name)); })() : 'Nobody gains enough to swap'}</div>` +
+        h = `<div class="hero">${esc(head)}</div><div class="dim" style="font-size:18px">${who ? (() => { const w = gainWord(who.gain); return w[0].toUpperCase() + w.slice(1) + (who.me ? ' for you' : ' for ' + esc(who.name)); })() : esc(sw.skip || 'Nobody gains enough to swap')}</div>` +
           ((sw.whyList || []).length ? `<ul class="why" style="font-size:16px">${sw.whyList.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '') + `<div style="height:14px"></div>` +
           `<div class="card best">${monBlock(f2[String(s.fight_no || 0)], 80)}<div class="grade">${(() => { const r = ranksOf(s, ctl, sw.candId); return r ? rankLines(r.run, r.general, MON[ctl.boss] ? MON[ctl.boss].name : null) : ''; })()}</div></div><div style="height:14px"></div><div class="rows">` +
           (sw.people || []).map((p) => `<div class="row swp ${who && p.name === who.name ? 'best' : ''}"><div><div class="n">${esc(p.name)}${p.me ? ' <span class="dim" style="font-weight:500">(you)</span>' : ''}</div>` +
@@ -363,12 +365,14 @@ function drawTeam(s) {
     let mon = i === 0 ? (ctl.me || picks[players[0]]) : picks[players[i]];
     const mate = tm && tm.mates.find((x) => x.name === k.name);
     let adv = '';
-    if (mate && mate.move && s.screen === 'battle') adv = '→ ' + mate.move;
+    // the phase, not the screen: the screen flips between text, menus and animations every second, which made this flash
+    let tip = '';
+    if (mate && mate.move && s.phase === 'battle') { adv = '→ ' + (mate.label || mate.move); tip = mate.tag || ''; }
     else if (tm && tm.pick && tm.pick.kind === 'human' && tm.pick.decider === k.name) adv = 'pick ' + tm.pick.best;
     else if (tm && tm.swap && tm.swap.who && (i === 0 ? tm.swap.who.me : tm.swap.who.name === k.name) && (s.screen === 'swap' || s.screen === 'catch')) adv = 'take ' + tm.swap.name;
     const hpf = party[i] && party[i].hp;
     return `<div class="mate ${i === 0 ? 'me' : ''}">${spr(mon, 64)}<div style="min-width:0;flex:1"><div style="display:flex;align-items:center;gap:8px"><span class="who">${esc(k.name || (i === 0 ? 'You' : 'Player ' + (i + 1)))}</span><span class="kind ${k.kind}">${k.kind === 'me' ? 'YOU' : k.kind === 'human' ? 'REAL' : 'CPU'}</span></div>` +
-      `<div class="what">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div></div></div>`;
+      `<div class="what">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div></div>`;
   }).join('');
   setHTML($('team'), h);
   setHTML($('teamTag'), players.length ? `${kinds.filter((k) => k.kind === 'human').length} real teammate(s)` : 'names come from the draft');

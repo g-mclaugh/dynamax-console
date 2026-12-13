@@ -571,6 +571,8 @@ class Run:
         if getattr(self, 'foe_hp', None) is not None:
             self.turn_hp[str(self.turn)] = round(self.foe_hp, 3)   # the foe's HP as each turn starts: the pace for the 10-turn limit
         self.turn_t = time.time()
+        if self.dyn.get('mate') and self.dyn.get('mate_start') is not None and self.turn - self.dyn['mate_start'] >= 3:
+            self.dyn['mate_over'] = self.dyn.pop('mate')      # their 3 turns are over; nobody else Dynamaxes this fight
         st = self.dyn.get('start')
         if self.dyn.get('me_active') and st is not None and self.turn - st >= 3:
             self.dyn['me_active'] = False      # three turns Dynamaxed are over (the cheer turns had no move menu to show it)
@@ -824,6 +826,11 @@ class Run:
             self.terrain = None
             event('terrain', terrain=None)
         self.owner_from(msg)
+        mm = re.match(r"([A-Za-z0-9_\-]{2,12})'s .+? used (?:Max|G-Max) ", msg)
+        if mm and self.fight_no and not self.dyn.get('mate') and (not self.my_name or mm.group(1).lower() != self.my_name.lower()):
+            # a teammate Dynamaxed (only one Dynamax per fight): their advice switches to Max Moves for 3 turns
+            self.dyn['mate'], self.dyn['mate_start'] = mm.group(1), self.turn
+            event('mate_dynamax', who=mm.group(1), turn=self.turn)
         if self.my_name and re.match(r"%s's .+? used .+!" % re.escape(self.my_name), msg, re.I):
             # your move again with no menu in between: a locked-in turn (Outrage, Thrash, a charge move's second turn)
             if getattr(self, 'own_use', 0.0) and time.time() - self.own_use > 4 and self.fight_no:
@@ -1246,7 +1253,7 @@ class Run:
     def got_swap(self, cards, msg):
         s = dict(mine=cards[0], new=cards[1], msg=msg)
         if (self.swap or {}).get('new') != cards[1]:
-            self.swap_keep = False          # a new catch: nobody has said anything about it yet
+            self.swap_keep, self.swap_taken = False, None          # a new catch: nobody has said anything about it yet
         if re.search(r'decided to keep', msg or '', re.I):
             self.swap_keep, self.take_pend = True, None     # "You all decided to keep pressing forward with your current Pokemon!"
         if cards[0] and cards[0] != self.me:
@@ -1269,6 +1276,7 @@ class Run:
             if got and who:
                 self.pick.setdefault('picks', {})[who] = got
                 event('team_swap', who=who, mon=got); self.fresh_mon(who)
+                self.swap_taken = who       # the choice is made: the page says who took it instead of advising again
         if cards[1] and self.fight_no:
             n = str(self.fight_no)
             old = self.foes.get(n)
@@ -1281,6 +1289,7 @@ class Run:
                 event('foe_form', fight=self.fight_no, was=old, now=cards[1], why='swap card')
                 threading.Thread(target=relabel, args=(self.fight_no, old, cards[1]), daemon=True).start()
             self.foes.setdefault(n, cards[1])
+        s['taken_by'] = getattr(self, 'swap_taken', None)
         if s != self.swap:
             self.swap = s
             return True
@@ -1308,7 +1317,7 @@ class Run:
                           dynamax_pos=dict(x=S.DMAX_BTN[0], y=S.DMAX_BTN[1]), msg=self.msg, t=self.battle_t)
         st = dict(screen=screen, updated=v['t'], seq=self.seq, fight_no=self.fight_no, bosses=self.boss_cands(b),
                   pick=self.pick, battle=battle,
-                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
+                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
                              me_down=self.me_down(), down=sorted(self.down)),
                   route=dict(b.get('route') or dict(labels=[]), hearts=self.hearts()), map=b.get('map'), party=self.party(b),
                   encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor')) if screen == 'items' and self.items else b.get('encounter'),

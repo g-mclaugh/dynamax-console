@@ -24,6 +24,8 @@ export interface Mon {
   seMult?: number;
   boostType?: TypeName;
   takenMult?: number;
+  /** Life Orb: share of your max HP lost with each attack */
+  selfHit?: number;
   resistType?: TypeName;
   noGround?: boolean;
   sash?: boolean;
