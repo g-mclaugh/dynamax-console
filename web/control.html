@@ -289,9 +289,10 @@ function drawNow(s) {
           [r.row, r.row + 1, r.row + 2, 3].filter((f, i, a) => f <= 3 && a.indexOf(f) === i).map((f) => {
             const kk = r.path[f], oo = f < 3 && r.stages[f] ? r.stages[f][kk] : null, bossId = (s.bosses || []).length > 1 ? null : (s.bosses || [])[0] || ctl.boss;
             const guessId = oo && oo.guess && Object.values(MON).find((m) => fullName(m).toLowerCase() === oo.guess.toLowerCase() || m.name.toLowerCase() === oo.guess.toLowerCase());
-            return `<div class="card ${f === r.row ? 'best' : ''}"><div class="rk" style="font-size:16px;width:70px">${f === 3 ? 'BOSS' : 'FIGHT ' + (f + 1)}</div>` +
+            const si = (r.stepInfo || {})[f], tip = si ? `team strength ${si.strength}/100${si.event ? ', ' + si.event + ' before it' : ''}` : '';
+            return `<div class="card ${f === r.row ? 'best' : ''}" title="${esc(tip)}"><div class="rk" style="font-size:16px;width:70px">${f === 3 ? 'BOSS' : 'FIGHT ' + (f + 1)}${si ? `<div class="dim" style="font-size:12px;font-weight:600;letter-spacing:0">team ${si.strength}</div>` : ''}</div>` +
               (f === 3 ? (bossId ? monBlock(bossId, 64) : `<div class="mon"><div class="mystery" style="align-items:center"><div class="q" style="width:64px;height:64px;font-size:40px">?</div><span class="dim">mystery boss (${(s.bosses || []).length} possible)</span></div></div>`) : guessId ? monBlock(guessId.id, 64) : `<div class="mon"><div class="sub">${oo ? tchip(oo.type) : '?'}</div><span class="dim">species unknown</span></div>`) + '</div>';
-          }).join('') + '</div>' + (r.bossNote ? `<div class="dim" style="margin-top:12px;font-size:15px">${esc(r.bossNote)}</div>` : '') +
+          }).join('') + '</div>' + ((r.routeWhy || []).length ? `<div class="dim" style="margin-top:12px;font-size:15px;line-height:1.35" title="${esc(r.routeWhy.join(' '))}"><b style="color:var(--text,#fff)">Why:</b> ${esc(r.routeWhy.join(' '))}</div>` : '') + (r.bossNote ? `<div class="dim" style="margin-top:12px;font-size:15px">${esc(r.bossNote)}</div>` : '') +
           ((r.pinned || []).some((x) => x != null) ? `<div style="margin-top:12px;font-size:15px;color:#ffb020">📌 Planned through the fight you pinned on the map (tap it again to undo).</div>` : `<div class="dim" style="margin-top:12px;font-size:14px">Going another way? Tap that fight on the map and the route re-plans through it.</div>`) + unsureBox(r);
       } else if (r && r.ok && r.source === 'types') {
         const mx = Math.max(1, ...r.ranks.map((x) => x.score));

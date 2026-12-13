@@ -192,6 +192,27 @@ function compute(s, ctl, data, foes) {
       res.nodes = matchLive(live, stages, row);
       res.stages = stages.map((st) => st.options.map((o) => ({ type: o.type, links: o.links, guess: o.monGuess || null })));
       res.score = Math.round(adviseMap.best.score);
+      // why this route: the team's strength in each fight ahead, the encounters on it, and how the next-best path at the fork compares
+      try {
+        const steps = adviseMap.best.steps || [], from = adviseMap.from || 0;
+        const EV = { berries: 'berries (heal)', backpacker: 'a backpacker (item)', scientist: 'a scientist (trade)' };
+        res.stepInfo = {};
+        steps.forEach((st, i) => { res.stepInfo[from + i] = { strength: Math.round(st.strength), event: st.event || null, faints: st.faints || 0 }; });
+        const optName = (f, k) => { const o = stages[f] && stages[f].options[k]; return o ? (o.monGuess || (o.type ? o.type[0].toUpperCase() + o.type.slice(1) : 'unread')) : '?'; };
+        let alt = null;
+        if (adviseMap.fork >= 0) { const bk = res.path[adviseMap.fork]; for (const [k, sc] of res.byOption) if (k !== bk && (!alt || sc > alt.score)) alt = { k, score: sc }; }
+        const why = [];
+        why.push(alt ? `Scores ${res.score}, the ${optName(adviseMap.fork, alt.k)} path ${Math.round(alt.score)}.` : `Scores ${res.score} (the only way on).`);
+        if (steps.length) {
+          const hard = steps.reduce((a, b2) => (b2.strength < a.strength ? b2 : a));
+          const easy = steps.reduce((a, b2) => (b2.strength > a.strength ? b2 : a));
+          if (steps.length > 1) why.push(`Hardest: ${hard.title} vs ${hard.foe} (team ${Math.round(hard.strength)}/100); easiest: ${easy.title} (${Math.round(easy.strength)}).`);
+          const evs = steps.filter((st) => st.event).map((st) => `${EV[st.event] || st.event} before ${st.title}`);
+          if (evs.length) why.push('On the way: ' + evs.join(', ') + '.');
+        }
+        if (adviseMap.best.survive != null) why.push(`Hearts last the whole way about ${Math.round(adviseMap.best.survive * 100)}% of the time.`);
+        res.routeWhy = why;
+      } catch (e) { /* the route without its reasons */ }
       return res;
     }
   }
@@ -307,7 +328,9 @@ function computeFight(s, ctl, data, memo) {
   if (!me) { res.why = 'Your Pokémon is not recognised (set it on the control page).'; return res; }
   const f = s.fight || { dynamax: {} };
   const maxed = !!f.dynamax.me_active || !!b.max_moves;
-  const src = b.moves && b.moves.some((m) => m.name) && !maxed ? b.moves : (memo && memo.moves) || [];
+  // Dynamaxed, the menu lists Max Moves; each row's PP is that of the move it replaces (row.base), so the PP stays live
+  const maxRows = maxed && b.moves && b.moves.some((m) => m.base && m.pp != null) ? b.moves.map((m) => ({ name: m.base, pp: m.pp })) : null;
+  const src = maxRows || (b.moves && b.moves.some((m) => m.name) && !maxed ? b.moves : (memo && memo.moves) || []);
   const ppList = me.moves.map((n) => { const m = src.find((x) => x.name && nrm(x.name) === nrm(n)); return m ? m.pp : null; });
   const pp = ppList.every((v) => v != null) ? ppList : null;
   const boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);

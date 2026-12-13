@@ -541,7 +541,7 @@ class Run:
             self.played = True
         if kind in ('cmd_menu', 'move_menu') and not self.in_cmd:
             if self.turn == 0 or (getattr(self, 'played', False) and time.time() - getattr(self, 'off_menu_t', 0) > 1.5):
-                self.turn += 1
+                self.turn_up()
                 self.played = False
             self.in_cmd = True
             self.own_use = 0.0
@@ -551,6 +551,14 @@ class Run:
             self.in_cmd = False
             self.off_menu_t = time.time()
             self.bump()
+
+    def turn_up(self):
+        self.turn += 1
+        self.turn_t = time.time()
+        st = self.dyn.get('start')
+        if self.dyn.get('me_active') and st is not None and self.turn - st >= 3:
+            self.dyn['me_active'] = False      # three turns Dynamaxed are over (the cheer turns had no move menu to show it)
+            event('dynamax_end', turn=self.turn, why='3 turns')
 
     def frame(self, kind, det, img):
         """Every stable frame: the details read off pixels (cursor, Dynamax button, Max menu)."""
@@ -638,6 +646,21 @@ class Run:
             name = DEX.move(name_t) if name_t and not maxed else None
             rows.append(dict(name=name, shown=name_t, pp=int(m.group(1)) if m else None, max=int(m.group(2)) if m else None,
                              eff=R.eff_of(eff_t) if eff_t else None, y=y))
+        # PP digits misread now and then (the cursor's icon beside the chosen move: "X-Scissor 5/15" between two 13/15 reads,
+        # "Max Quake 0/10" then 9/10, Dec 12): a new PP count is taken once it is read twice in a row, else the last one stands
+        okd = self.__dict__.setdefault('pp_ok', {})
+        for i, r in enumerate(rows):
+            if r['pp'] is None:
+                continue
+            key = (self.me, i, r['max'])
+            acc, cand, n = okd.get(key, (None, None, 0))
+            if acc is None or r['pp'] == acc or 1 <= acc - r['pp'] <= 4:     # a turn or two of use: plausible at once
+                okd[key] = (r['pp'], None, 0)
+            elif r['pp'] == cand:
+                okd[key] = (r['pp'], None, 0)
+            else:
+                okd[key] = (acc, r['pp'], 1)
+                r['pp'] = acc
         if maxed and len(self.base_moves) == 4:
             for r, b in zip(rows, self.base_moves):
                 r['base'] = b      # a Max Move spends the PP of the move it replaces
@@ -741,9 +764,14 @@ class Run:
         if self.my_name and re.match(r"%s's .+? used .+!" % re.escape(self.my_name), msg, re.I):
             # your move again with no menu in between: a locked-in turn (Outrage, Thrash, a charge move's second turn)
             if getattr(self, 'own_use', 0.0) and time.time() - self.own_use > 4 and self.fight_no:
-                self.turn += 1
+                self.turn_up()
                 event('turn_locked', turn=self.turn, msg=msg)
             self.own_use = time.time()
+        if re.match(r'you cheered for your side', msg, re.I) and self.fight_no and time.time() - getattr(self, 'turn_t', 0) > 6:
+            # fainted, you can only cheer: that menu is not the command menu, so each cheer of yours is a turn (Dec 12: the turn
+            # stood still while fainted)
+            self.turn_up()
+            event('turn_cheer', turn=self.turn)
         self.spend_pp(msg)
         self.form_from_log(msg)
         r = self.results.setdefault(str(self.fight_no), dict(state='fighting')) if self.fight_no else None
@@ -784,6 +812,9 @@ class Run:
     def add_faint(self, who, why=''):
         """One faint = one heart, at once. A storm message that came first already counted it (run 8: Kit's empty bar was read
         17 s after the storm message for the same faint, and the heart was taken twice)."""
+        if self.my_name and who and who.lower() == self.my_name.lower() and self.dyn.get('me_active'):
+            self.dyn['me_active'] = False          # a fainted Pokemon's Dynamax is over
+            event('dynamax_end', turn=self.turn, why='fainted')
         n, t = self.storm_free
         if n > 0 and time.time() - t < 60:
             self.storm_free = [n - 1, t]
@@ -986,6 +1017,9 @@ class Run:
             return
         self.pp_spent = key
         best['pp'] = max(0, best['pp'] - (2 if self.fight_no >= 4 else 1))
+        i = self.moves.index(best)
+        okd = self.__dict__.setdefault('pp_ok', {})
+        okd[(self.me, i, best.get('max'))] = (best['pp'], None, 0)
         event('pp_spent', move=m.group(1), left=best['pp'])
         self.bump()
 
