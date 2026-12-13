@@ -166,11 +166,11 @@ export class Advisor {
           const g = sm(Math.min(6, up + gain)) / sm(up);
           const later = Math.max(0, (c.turnsLeft ?? (turn <= 4 ? 3 : 1)) - 1);
           const k = (g - 1) * later * keep * 0.7;   // x0.7: the team may finish it sooner
-          add(Math.min(1.4, k), 'Set up', (up >= 2 ? `already +${up}; ` : '') + `raises your offense ×${g.toFixed(1)} for the ~${later} turn${later === 1 ? '' : 's'} left` + wipeNote);
+          add(Math.min(1.4, k), 'Attack boost', (up >= 2 ? `already +${up}; ` : '') + `raises your offense ×${g.toFixed(1)} for the ~${later} turn${later === 1 ? '' : 's'} left` + wipeNote);
           continue;
         }
-        if (rises(['defense', 'special-defense'])) { add(0.3 * keep * (bulk >= 2 ? 0.4 : 1), 'Bulk up', 'raises your bulk' + wipeNote); continue; }
-        if (rises(['speed'])) { add(0.15 * keep, 'Speed up', 'raises your Speed'); continue; }
+        if (rises(['defense', 'special-defense'])) { add(0.3 * keep * (bulk >= 2 ? 0.4 : 1), 'Defense boost', 'raises your Defense' + wipeNote); continue; }
+        if (rises(['speed'])) { add(0.15 * keep, 'Speed boost', 'raises your Speed'); continue; }
       }
       if (['Sunny Day', 'Rain Dance', 'Sandstorm', 'Electric Terrain', 'Grassy Terrain', 'Gravity', 'Trick Room', 'Magic Room', 'Wonder Room'].includes(n)) { add(0.1, 'Field', 'changes the field'); continue; }
       add(0.05, 'Utility', m.effect.slice(0, 70));
