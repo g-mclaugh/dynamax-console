@@ -87,7 +87,7 @@
   .hp{height:10px;border-radius:6px;background:#2a2f45;overflow:hidden;margin-top:8px;width:200px}
   .hp i{display:block;height:100%;background:var(--green)}
   .rows{display:flex;flex-direction:column;gap:10px}
-  .rows.fight{gap:8px}.rows.fight .row{padding:8px 14px}.rows.fight .n{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rows.fight .row>div:first-child{min-width:0}
+  .rows.fight{gap:8px}.rows.fight .row{padding:8px 14px}.rows.fight .n{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rows.fight .row>div:first-child{min-width:0}.rows.fight .n .from{font-size:15px;font-weight:600;opacity:.7}
   .row{display:grid;grid-template-columns:1fr 170px 64px;align-items:center;gap:14px;padding:12px 14px;border-radius:12px;background:var(--panel2);border:1px solid transparent}
   .row.best{border-color:var(--green);background:linear-gradient(90deg,rgba(34,224,107,.18),rgba(34,224,107,.03))}
   .row.out{opacity:.4}
@@ -265,7 +265,7 @@ function drawNow(s) {
       } else if (ft.ok) {
         const call = ft.dyn && ft.dyn.call;
         const dyn = !ft.maxed && call === 'now' && s.fight.dynamax.ready ? '<span class="call now">DYNAMAX NOW</span>' : call === 'first' ? '<span class="call hold">Dynamax next turn</span>' : call === 'hold' ? '<span class="call hold">Hold Dynamax for the boss</span>' : call === 'skip' ? '<span class="call hold">No Dynamax: finish it</span>' : call === 'pass' && ft.dmaxBy ? `<span class="call hold">Let ${esc(ft.dmaxBy.name)} Dynamax</span>` : ft.maxed ? '<span class="call now">DYNAMAXED</span>' : '';
-        const rows = ft.menu.filter((m) => m.label).map((m) => `<div class="row ${m.pick ? 'best' : ''} ${m.out ? 'out' : ''}"><div><div class="n">${esc(m.label)}</div><div class="t">${esc(m.out ? 'no PP left' : m.tag)}</div></div><div class="bar"><i style="width:${Math.round((m.score || 0) * 100)}%"></i></div><div class="sc dmg">${dmgCell(m)}</div></div>`).join('');
+        const rows = ft.menu.filter((m) => m.label).map((m) => `<div class="row ${m.pick ? 'best' : ''} ${m.out ? 'out' : ''}"><div><div class="n">${esc(m.label)}${m.from ? ` <span class="from">(${esc(m.from)})</span>` : ''}</div><div class="t">${esc(m.out ? 'no PP left' : m.tag)}</div></div><div class="bar"><i style="width:${Math.round((m.score || 0) * 100)}%"></i></div><div class="sc dmg">${dmgCell(m)}</div></div>`).join('');
         h = vs + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="hero" style="font-size:34px;margin:0">${esc(ft.headline)}</div>${dyn}</div>${ft.turnNote ? `<div class="${ft.race ? 'bad' : 'dim'}" style="font-size:16px;margin-top:8px;font-weight:${ft.race ? 800 : 500}">⏱ ${esc(ft.turnNote)}</div>` : ''}<div style="height:12px"></div>${rows && !ft.turnNote ? '<div class="dim legend">Bar: how good the move is this turn. Right: damage it should do to the foe’s HP bar.</div>' : ''}<div class="rows fight">${rows || '<div class="dim">Open the move menu to score your moves.</div>'}</div>` +
           (ft.dmaxBy ? `<div class="dim" style="margin-top:10px;font-size:16px">⭐ ${esc(ft.dyn && ft.dyn.call === 'pass' ? ft.dyn.text : ft.notes[0])}</div>` : '');
       } else h = vs + waiting(ft.why);

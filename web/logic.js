@@ -375,12 +375,14 @@ function computeFight(s, ctl, data, memo) {
   res.moveMenu = !!b.move_menu; res.cmdMenu = !!b.cmd_menu; res.dmaxPos = b.dynamax_pos || null;
   // pair each menu row with the advisor's row: by name, or by position while Dynamaxed (the menu then lists Max Moves)
   res.menu = (b.moves || []).map((m, i) => {
-    let row = m.name ? r.rows.find((x) => nrm(x.move) === nrm(m.name)) : null;
+    const key = m.name || (maxed && m.base) || null;
+    let row = key ? r.rows.find((x) => nrm(x.move) === nrm(key)) : null;
     if (!row && maxed) row = r.rows[i];
     // while Dynamaxed the menu shows Max Moves: name the row as the game does ("Max Geyser"), not by the move it replaces
     const maxName = !maxed ? null : m.shown && /^(max|g-max)\s/i.test(m.shown.trim()) ? m.shown.trim() : row && row.maxName ? row.maxName : null;
     return { y: m.y == null ? null : m.y, shown: m.shown, score: row ? row.score : null, dmg: row && row.dmg != null ? row.dmg : null, cat: row ? row.cat : null, pick: !!(row && row.pick), out: !!(row && row.out), tag: row ? (row.tags[0] || '') : '',
-      label: maxName ? maxName + (row && row.label && !/^max|^g-max/i.test(row.label) ? ' (' + row.label + ')' : '') : row ? row.label : (m.shown || '') };
+      // Dynamaxed: "Max Quake" plus the move it replaces, which the page shows in parentheses ("(Stomping Tantrum)")
+      label: maxName || (row ? row.label : (m.shown || '')), from: maxName ? (row ? row.move : m.base || null) : null };
   });
   return res;
 }

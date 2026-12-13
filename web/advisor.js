@@ -873,7 +873,7 @@ var DMX = (() => {
         if (base.pp <= 0) return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, score: 0, tags: ["no PP left"], out: true, ...base };
         if (mv.cat === "status") {
           if (maxed) {
-            return { move: n, type: mv.type, cat: "status", power: 0, label: "Max Guard", score: guardNeed * bestM, tags: ["becomes Max Guard while Dynamaxed"], support: worst >= 1 ? hearts <= 1 ? "blocks the hit that would knock you out, and you are on your last heart" : "blocks the hit that would knock you out" : "blocks every attack this turn, including Max Moves", ...base };
+            return { move: n, type: mv.type, cat: "status", power: 0, label: "Max Guard", score: guardNeed * bestM, tags: ["blocks attacks this turn"], support: worst >= 1 ? hearts <= 1 ? "blocks the hit that would knock you out, and you are on your last heart" : "blocks the hit that would knock you out" : "blocks every attack this turn, including Max Moves", ...base };
           }
           const s = supBy.get(n);
           let sc = (s?.k ?? 0.03) * bestN;
@@ -882,7 +882,8 @@ var DMX = (() => {
             sc *= 0.3;
             tags.unshift("no time: the 10-turn limit");
           }
-          return { move: n, type: mv.type, cat: "status", power: 0, label: s?.label ?? "Status", score: sc, tags, support: s?.why || mv.effect.slice(0, 80), ...base };
+          if (s?.label) tags.push(s.label);
+          return { move: n, type: mv.type, cat: "status", power: 0, label: n, kind: s?.label ?? "Status", score: sc, tags, support: s?.why || mv.effect.slice(0, 80), ...base };
         }
         const a = attacks.find((x) => x.mv.name === n);
         const src = maxed ? a.mx : a.n;
@@ -972,7 +973,7 @@ var DMX = (() => {
       }
       const resting = pend?.kind === "recharge";
       const struggle = !resting && (!top || top.cat !== "status" && top.score <= 0 || rows.every((r) => r.out));
-      const headline = resting ? `Rest: you can\u2019t move after ${rows[pend.k]?.move ?? "that move"}` : struggle ? "Out of PP: you will Struggle" : maxed ? top.cat === "status" ? `Use Max Guard` : `Use ${top.maxName ?? top.move}` : top.cat === "status" ? `Use ${top.move} (${top.label.toLowerCase()})` : `Use ${top.move}`;
+      const headline = resting ? `Rest: you can\u2019t move after ${rows[pend.k]?.move ?? "that move"}` : struggle ? "Out of PP: you will Struggle" : maxed ? top.cat === "status" ? `Use Max Guard` : `Use ${top.maxName ?? top.move}` : top.cat === "status" ? `Use ${top.move} (${(top.kind || "support").toLowerCase()})` : `Use ${top.move}`;
       const notes = [
         race ? `Turn limit: ${i.foe.name} needs ~${Math.ceil(needTurns)} more turns at this pace, only ${remaining} left (then everyone is blown out). Strongest attacks only.` : close ? `Turn ${i.turn}/${TURN_LIMIT}: ~${Math.ceil(needTurns)} turns of damage still needed, ${remaining} left. Keep attacking.` : "",
         me.lock ? "You hold a Choice item: you stay locked into the first move you use, so open with your best one. Dynamax unlocks you." : "",
