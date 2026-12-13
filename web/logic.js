@@ -350,7 +350,7 @@ function computeFight(s, ctl, data, memo) {
     r = adv.adviseBattle({ me, hp: HPS(b.hp && b.hpmax ? b.hp / b.hpmax : 1), foe, turn: Math.max(1, f.turn || 1),
       dyn: maxed ? 'active' : f.dynamax.ready === true ? 'available' : 'unavailable', allies: 3, humans: humans - 1,
       pp, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
-      foeStatus: f.foe_status || null, terrain: f.terrain || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null, paceTurns: paceOf(f, b) });
+      foeStatus: f.foe_status || null, terrain: f.terrain || null, weather: f.weather || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null, paceTurns: paceOf(f, b) });
   } catch (e) { res.why = 'Advisor error: ' + e.message; return res; }
   res.ok = true; res.headline = r.headline; res.dyn = r.dyn; res.notes = r.notes; res.maxed = maxed;
   res.race = !!r.race; res.turnNote = r.notes.find((n) => /^Turn /.test(n)) || null;

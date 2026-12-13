@@ -117,7 +117,7 @@ export interface Hit { frac: number; mult: number; stab: boolean; immune: string
  * Expected damage of one use of `mv` from `att` onto `def`, as a fraction of `def`'s own (undynamaxed) HP stat.
  * `asMax` turns it into the Max Move; `defHpMult` lets a Dynamaxed defender have more HP.
  */
-export function hit(d: DexData, att: Mon, mv: Move, def: Mon, o: { asMax?: boolean; defHpMult?: number } = {}): Hit {
+export function hit(d: DexData, att: Mon, mv: Move, def: Mon, o: { asMax?: boolean; defHpMult?: number; weather?: string | null } = {}): Hit {
   const note: string[] = [];
   if (mv.cat === 'status') return { frac: 0, mult: 1, stab: false, immune: null, note };
   let type = mv.type;
@@ -146,6 +146,9 @@ export function hit(d: DexData, att: Mon, mv: Move, def: Mon, o: { asMax?: boole
   const stab = att.types.includes(type);
   if (def.noGround && type === 'ground') { immune = 'Air Balloon'; mult = 0; }
   let mod = mult * (stab ? (att.ability === 'Adaptability' ? 2 : 1.5) : 1) * 0.925;
+  // weather: sun 1.5x fire and 0.5x water, rain the other way round (Max Moves too)
+  if (o.weather === 'sun') { if (type === 'fire') { mod *= 1.5; note.push('sun: fire 1.5×'); } else if (type === 'water') { mod *= 0.5; note.push('sun: water ½'); } }
+  if (o.weather === 'rain') { if (type === 'water') { mod *= 1.5; note.push('rain: water 1.5×'); } else if (type === 'fire') { mod *= 0.5; note.push('rain: fire ½'); } }
   // held items
   if (att.outMult && !o.asMax) mod *= att.outMult;
   if (att.seMult && mult >= 2) mod *= att.seMult;

@@ -156,6 +156,24 @@ var DMX = (() => {
       mult = 0;
     }
     let mod = mult * (stab ? att.ability === "Adaptability" ? 2 : 1.5 : 1) * 0.925;
+    if (o.weather === "sun") {
+      if (type === "fire") {
+        mod *= 1.5;
+        note.push("sun: fire 1.5\xD7");
+      } else if (type === "water") {
+        mod *= 0.5;
+        note.push("sun: water \xBD");
+      }
+    }
+    if (o.weather === "rain") {
+      if (type === "water") {
+        mod *= 1.5;
+        note.push("rain: water 1.5\xD7");
+      } else if (type === "fire") {
+        mod *= 0.5;
+        note.push("rain: fire \xBD");
+      }
+    }
     if (att.outMult && !o.asMax) mod *= att.outMult;
     if (att.seMult && mult >= 2) mod *= att.seMult;
     if (att.boostType === type) mod *= 1.2;
@@ -304,6 +322,7 @@ var DMX = (() => {
   var sigmoid = (x) => 100 / (1 + Math.exp(-x));
   var mean = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
   var hpStat = (m) => statsAt(m)[0];
+  var SUN_ONE_TURN = /* @__PURE__ */ new Set(["Solar Beam", "Solar Blade"]);
   var Advisor = class {
     constructor(d) {
       this.d = d;
@@ -329,9 +348,9 @@ var DMX = (() => {
     // ---------------------------------------------------------------- single moves
     /** How much a damaging move is worth in a normal turn, as a fraction of the foe's HP (accuracy and drawbacks included). */
     attackValue(me, mv, foe, asMax = false, now) {
-      const h = hit(this.d, me, mv, foe, { asMax });
+      const h = hit(this.d, me, mv, foe, { asMax, weather: now?.weather });
       let v = h.frac * (asMax ? 1 : Math.min(1, (mv.acc ?? 100) / 100 * (me.accMult ?? 1)));
-      if (!asMax && TWO_TURN.has(mv.name)) v *= SEMI_INVULNERABLE.has(mv.name) ? 0.65 : 0.55;
+      if (!asMax && TWO_TURN.has(mv.name) && !(now?.weather === "sun" && SUN_ONE_TURN.has(mv.name))) v *= SEMI_INVULNERABLE.has(mv.name) ? 0.65 : 0.55;
       if (!asMax && failsNow(mv.name, { turn: 2, ...now, myTypes: me.types, foeTypes: foe.types })) v = 0;
       if (!asMax && mv.name === "Sucker Punch") v *= 0.8;
       let doubled = false;
@@ -854,8 +873,8 @@ var DMX = (() => {
       const pressure = foe.ability === "Pressure";
       const mySt = (cat) => i.status === "par" ? 0.75 : i.status === "brn" && cat === "physical" ? 0.5 : 1;
       const attacks = this.damaging(me).map((mv) => {
-        const n = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn });
-        const mx = this.attackValue(me, mv, foe, true);
+        const n = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather });
+        const mx = this.attackValue(me, mv, foe, true, { weather: i.weather });
         return { mv, n, mx };
       });
       const usable = attacks.filter((a) => left(a.mv.name) > 0);
@@ -863,7 +882,7 @@ var DMX = (() => {
       const bestM = Math.max(1e-4, ...usable.map((a) => a.mx.v));
       const foeSt = (cat) => i.foeStatus === "brn" && cat === "physical" ? 0.5 : i.foeStatus === "par" ? 0.75 : i.foeStatus === "slp" || i.foeStatus === "frz" ? 0.3 : 1;
       const threats = this.damaging(i.foe).map((mv) => {
-        const h = hit(this.d, foe, mv, me, { asMax: true, defHpMult: maxed ? DYNAMAX_HP : 1 });
+        const h = hit(this.d, foe, mv, me, { asMax: true, defHpMult: maxed ? DYNAMAX_HP : 1, weather: i.weather });
         const f = h.frac * foeSt(mv.cat);
         return { move: mv.name, type: mv.type, spread: isSpread(mv), mult: h.mult, ofCurrent: f / hpNow, ko: f >= hpNow, immune: h.immune, note: h.note };
       }).sort((a, b) => b.ofCurrent - a.ofCurrent);
@@ -923,7 +942,18 @@ var DMX = (() => {
         }
         if (mv.target === "all-other-pokemon") tags.push("also hits your allies");
         else if (isSpread(mv)) tags.push("hits all foes");
-        if (TWO_TURN.has(n) && !maxed) {
+        if (!maxed && i.weather && src.h.note.some((t) => /^(sun|rain):/.test(t))) tags.push(src.h.note.find((t) => /^(sun|rain):/.test(t)));
+        if (!maxed && (mv.prio ?? 0) > 0 && score > 0) {
+          const myDmg = src.v / FOE_HP;
+          if (i.foeHp != null && i.foeHp <= myDmg * 1.1) {
+            score = Math.max(score * 1.3, bestN * 1.05);
+            tags.unshift("priority: finishes it before it moves");
+          } else if (worst >= 1 && statsAt(me)[5] < statsAt(foe)[5]) {
+            score *= 1.15;
+            tags.push("priority: hits before it can knock you out");
+          } else tags.push("priority");
+        }
+        if (TWO_TURN.has(n) && !maxed && !(i.weather === "sun" && SUN_ONE_TURN.has(n))) {
           score *= SEMI_INVULNERABLE.has(n) ? 0.6 : 0.5;
           if (i.dmaxIn === 1) {
             score = 0;

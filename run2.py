@@ -420,7 +420,7 @@ class Run:
         self.moves = []         # last move menu read: name, shown, pp, max, eff, y
         self.base_moves = []    # the last non-Dynamax move names (the Max menu shows Max Moves in the same order)
         self.foe = self.next_foe = self.foe_status = None
-        self.terrain = None
+        self.terrain = self.weather = None
         self.msg, self.log = '', []
         self.swap = None
         self.items = None       # Backpacker offer: names top to bottom
@@ -542,7 +542,7 @@ class Run:
                     self.boss_unknown = False
                     self.ctl['boss_unknown'] = False
             self.next_foe = self.foe_status = None
-            self.terrain = None
+            self.terrain = self.weather = None
             self.foe_hps, self.foe_hp = [], None
             self.turn_hp = {}
             self.results[str(self.fight_no)] = dict(state='fighting')
@@ -690,11 +690,9 @@ class Run:
             self.battle_t = time.time()
         if kind in ('cmd_menu', 'move_menu') and time.time() - getattr(self, 'mates_t', 0) > 0.25:
             self.mates_t = time.time()
-            order = self.panel_order(img)
+            self.panel_order(img)     # logged only: the icon colours got Porygon and Seismitoad the wrong way round (Dec 13)
             bars = mate_bars(img)
             for i, v in enumerate(bars):
-                if order is not None:
-                    v = bars[order.index(i)] if i in order else None   # mate i's bar is on the panel that shows mate i's icon
                 if v is not None:
                     self.mates_hps[i] = (self.mates_hps[i] + [v])[-3:]
                     nv = sorted(self.mates_hps[i])[len(self.mates_hps[i]) // 2]
@@ -867,10 +865,27 @@ class Run:
             if re.search(pat, msg, re.I) and self.terrain != ter:
                 self.terrain = ter
                 event('terrain', terrain=ter)
+        # weather (Drought/Drizzle on entry, Max Flare/Geyser/Rockfall/Hailstorm, the boss's moves): fire/water 1.5x or 0.5x
+        for pat, w in ((r'sunlight turned harsh|sunlight is strong', 'sun'), (r'started to rain|rain continues', 'rain'),
+                       (r'sandstorm kicked up', 'sand'), (r'started to hail', 'hail'),
+                       (r'sunlight faded|rain stopped|sandstorm subsided|hail stopped', None)):
+            if re.search(pat, msg, re.I) and getattr(self, 'weather', None) != w:
+                self.weather = w
+                event('weather', weather=w)
+                break
         if self.terrain and re.search(r'(electricity|grass|mist|weirdness) disappeared from the battlefield', msg, re.I):
             self.terrain = None
             event('terrain', terrain=None)
         self.owner_from(msg)
+        gm = re.match(r"Go! (.+?)!$", msg.strip())
+        if gm and self.me:
+            # "Go! Exploud!" sends out YOUR Pokemon: it corrects a wrong "you took it" (Dec 13: a friend's flickering swap screen)
+            sp = DEX.species(gm.group(1).strip(), DEX.rentals + DEX.bosses)
+            cur = next((x for x in DEX.rentals + DEX.bosses if x['id'] == self.me), None)
+            if sp and cur and sp['dex'] != cur['dex']:
+                prev = getattr(self, 'me_prev', None)
+                pm = next((x for x in DEX.rentals + DEX.bosses if x['id'] == prev), None)
+                self.set_me(prev if pm and pm['dex'] == sp['dex'] else sp['id'], 'Go! text')
         mm = re.match(r"([A-Za-z0-9_\-]{2,12})'s .+? used (?:Max|G-Max) ", msg)
         if mm and self.fight_no and not self.dyn.get('mate') and (not self.my_name or mm.group(1).lower() != self.my_name.lower()):
             # a teammate Dynamaxed (only one Dynamax per fight): their advice switches to Max Moves for 3 turns
@@ -1235,9 +1250,11 @@ class Run:
         p = self.pick
         pl = list(r['players'] or p.get('players') or [])
         me = next((x for x in pl if self.my_name and x.lower() == self.my_name.lower()), None)
-        if me:      # you first, whenever your name becomes known
-            pl.remove(me)
-            pl.insert(0, me)
+        if me:
+            # you first, then the others in the order the game's fight panels show them: the draft order starting after you
+            # (Dec 13: on a friend's console Ridley, Catherine, Nicki drafted as 1, 3, 4 showed as Catherine, Nicki, Ridley)
+            i = pl.index(me)
+            pl = pl[i:] + pl[:i]
         p['players'] = pl
         # the left panel names only the species: use the form of the card it came from (Alolan Dugtrio, not Dugtrio)
         seen = list(self.cards.values()) + [o['id'] for o in r['options']] + [o['id'] for o in p['offer']]
@@ -1299,6 +1316,7 @@ class Run:
         mon = next((x for x in DEX.rentals + DEX.bosses if x['id'] == mid), None)
         if not mon or mid == self.me:
             return
+        self.me_prev = self.me
         self.me, self.me_name = mid, mon['name']
         self.moves, self.base_moves = [], []
         if self.my_name:
@@ -1328,6 +1346,8 @@ class Run:
             if got and who and self.my_name and who == self.my_name:
                 self.set_me(got, 'swap text: you took it')
                 self.take_pend = None
+            elif got and who:
+                self.take_pend = None       # someone else took it
             if got and who:
                 self.pick.setdefault('picks', {})[who] = got
                 event('team_swap', who=who, mon=got); self.fresh_mon(who)
@@ -1372,7 +1392,7 @@ class Run:
                           dynamax_pos=dict(x=S.DMAX_BTN[0], y=S.DMAX_BTN[1]), msg=self.msg, t=self.battle_t)
         st = dict(screen=screen, updated=v['t'], seq=self.seq, fight_no=self.fight_no, bosses=self.boss_cands(b), boss_type_auto=self.auto_boss_type(),
                   pick=self.pick, battle=battle,
-                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
+                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weather=getattr(self, 'weather', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
                              me_down=self.me_down(), down=sorted(self.down)),
                   route=dict(b.get('route') or dict(labels=[]), hearts=self.hearts()), map=b.get('map'), party=self.party(b),
                   encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor')) if screen == 'items' and self.items else b.get('encounter'),
