@@ -478,8 +478,13 @@ class Run:
                 self.ctl.update(types={}, chosen=[], row=None, boss=None)
                 self.bosses, self.boss_unknown = [], True
                 self.save_ctl()
-        if prev == 'swap' and kind != 'swap' and self.swap and self.swap.get('new') and self.view.get('last_swap_cursor') == 0:
-            self.set_me(self.swap['new'], 'swap screen: you took it')    # left on "I want to swap Pokemon!"
+        if prev == 'swap' and kind != 'swap' and self.swap and self.swap.get('new') and self.view.get('last_swap_cursor') == 0 \
+                and not getattr(self, 'swap_keep', False):
+            # left on "I want to swap Pokemon!": you took it, once the swap screen stays gone (it can flicker, Dec 12: your Pokemon
+            # flipped Araquanid/Seaking a dozen times and so did the swap advice) and no "You all decided to keep" came
+            self.take_pend = (time.time(), self.swap['new'])
+        if kind == 'swap':
+            self.take_pend = None
         if prev == 'boss_list' and kind != 'boss_list':
             self.boss_list_t = time.time()
             self.set_boss_from_list(self.view.get('last_boss_cursor'))
@@ -558,6 +563,11 @@ class Run:
         # a draft in the middle of a run is a new run, but only once it has stayed up 3 s (the real draft lasts half a minute;
         # a stray frame that looks like it, in a fight or on a "Communicating..." screen, must not wipe the run)
         # a "fight" whose foe was never read was no fight (lobby menus can look like the command menu): the draft resets at once
+        tp = getattr(self, 'take_pend', None)
+        if tp and kind != 'swap' and time.time() - tp[0] > 1.5:
+            self.take_pend = None
+            if not getattr(self, 'swap_keep', False):
+                self.set_me(tp[1], 'swap screen: you took it')
         phantom = self.fight_no > 0 and not self.foes.get(str(self.fight_no)) and not self.foe
         # some captures flicker between the draft and 'other' (Dec 12: a friend's draft did, and a second of fake "draft" follows
         # "Communicating..." and the catch in fights): a draft is real once it is most of the frames over the last 3 s
@@ -1090,6 +1100,10 @@ class Run:
 
     def got_swap(self, cards, msg):
         s = dict(mine=cards[0], new=cards[1], msg=msg)
+        if (self.swap or {}).get('new') != cards[1]:
+            self.swap_keep = False          # a new catch: nobody has said anything about it yet
+        if re.search(r'decided to keep', msg or '', re.I):
+            self.swap_keep, self.take_pend = True, None     # "You all decided to keep pressing forward with your current Pokemon!"
         if cards[0] and cards[0] != self.me:
             self.set_me(cards[0], 'swap screen: your card')     # the top card is the Pokemon you have now
         if self.fight_no:
@@ -1104,6 +1118,9 @@ class Run:
             pl = self.pick.get('players') or []
             hit = difflib.get_close_matches(who, pl, 1, 0.7) if pl else []
             who = hit[0] if hit else who
+            if got and who and self.my_name and who == self.my_name:
+                self.set_me(got, 'swap text: you took it')
+                self.take_pend = None
             if got and who:
                 self.pick.setdefault('picks', {})[who] = got
                 event('team_swap', who=who, mon=got); self.fresh_mon(who)
@@ -1189,7 +1206,7 @@ class Run:
 
     def party(self, b):
         """Each player's HP (draft order, you first): in a fight from your own HP and the teammates' panels, else the map's party panel."""
-        out = [dict(p) for p in (b.get('party') or [])]
+        out = [dict(p) if isinstance(p, dict) else {} for p in (b.get('party') or [])]    # an unread panel is None (Dec 12 crash)
         while len(out) < 4:
             out.append({})
         # HP carries from fight to fight, so the fight menus' readings stay good on the map; the map's own panel only fills gaps
@@ -1202,7 +1219,7 @@ class Run:
                 if out[i + 1].get('hp') is not None and i < len(self.mates_hp):
                     self.mates_hp[i] = out[i + 1]['hp']
         if self.fight_no and not on_map:
-            if self.hpmax:
+            if self.hpmax and self.hp is not None:
                 out[0]['hp'] = self.hp / self.hpmax
             for i, v in enumerate(self.mates_hp):
                 if v is not None:
