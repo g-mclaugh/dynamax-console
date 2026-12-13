@@ -494,10 +494,14 @@ class Run:
         ph = {'move_menu': 'battle', 'cmd_menu': 'battle', 'battle': 'battle', 'map': 'route', 'pick': 'pick', 'swap': 'swap',
               'catch': 'catch', 'caught': 'end', 'items': 'items', 'boss_list': 'boss_pick'}.get(kind)
         fighting = (self.results.get(str(self.fight_no)) or {}).get('state') == 'fighting'
-        if fighting and kind in ('catch', 'swap', 'map', 'items'):
-            self.results[str(self.fight_no)]['state'] = fighting = 'won'   # the catch prompt or the map after a fight: it was won
+        if fighting and kind in ('catch', 'swap', 'items'):
+            self.results[str(self.fight_no)]['state'] = fighting = 'won'   # the catch prompt after a fight: it was won
             self.revive_all()
             fighting = False
+        if fighting and kind == 'map':
+            # the map mid-fight is a Dynamax animation for a frame or two (Dec 12, fight 1: the console jumped to the route as
+            # if Machoke were beaten): it only ends the fight once it has stayed up (frame())
+            ph = None
         if kind == 'caught' and fighting and self.fight_no < 4 and self.phase != 'lost':
             # the end screen comes after the boss or once blown out: in the middle of fight 3 it is an animation (Dec 12: it ended
             # Toxtricity's fight early, so the rest of it counted as the boss fight and its swap got no advice)
@@ -597,6 +601,12 @@ class Run:
             self.save_ctl()
         if kind in ('map', 'pick') and time.time() - getattr(self, 'kind_since', 0) > (0.3 if A.replay else 1.5):
             self.fresh = True
+            res = self.results.get(str(self.fight_no)) or {}
+            if kind == 'map' and res.get('state') == 'fighting':
+                res['state'] = 'won'       # the map has stayed up: the fight is over
+                self.revive_all()
+                self.phase = 'route'
+                event('fight_over', fight=self.fight_no, why='map stayed up')
         if kind in FIGHTISH and time.time() - getattr(self, 'hp_t', 0) > 0.25:
             self.hp_t = time.time()
             try:
@@ -624,7 +634,10 @@ class Run:
                     if who and nv <= 0.01 and (self.mates_hp[i] or 0) > 0.03 and who not in self.down:
                         self.down[who] = time.time()
                         self.add_faint(who, 'hp bar empty')
-                    if who and nv > 0.03 and who in self.down and time.time() - self.down[who] > 3:
+                    # back up only on two fresh reads (Dec 12: the median still held the full bar from before the faint, so the
+                    # faint was dropped, the next read of the empty bar counted it again and the hearts were one short)
+                    if who and nv > 0.03 and who in self.down and time.time() - self.down[who] > 3 \
+                            and len(self.mates_hps[i]) >= 2 and min(self.mates_hps[i][-2:]) > 0.03:
                         self.down.pop(who, None)
                         self.up_t = dict(getattr(self, 'up_t', {}), **{who: time.time()})
                     self.mates_hp[i] = nv
@@ -847,6 +860,8 @@ class Run:
             if who not in self.down:
                 self.down[who] = time.time()
                 self.add_faint(who, 'text')
+                if who in pl and pl.index(who) > 0:
+                    self.mates_hps[pl.index(who) - 1] = []     # bar reads from before the faint say nothing now
         m = re.match(r"(.+?)'s Pok.{1,3}mon recovered from fainting", msg)
         if m:
             who = who_of(m.group(1).strip())

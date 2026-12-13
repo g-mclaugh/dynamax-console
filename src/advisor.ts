@@ -1,4 +1,4 @@
-import { basePP, canSleep, displayName, hit, isSpread, maxMoveFor, statsAt, typeMult, withStages, DYNAMAX_HP, multLabel } from './calc';
+import { basePP, canSleep, displayName, hit, isSpread, maxMoveFor, statsAt, typeMult, withStages, DYNAMAX_HP, FOE_HP, multLabel } from './calc';
 import { withItem, ITEM_BY_NAME, POOL_NAMES } from './items';
 import { HP_FRAC, LIVES, isFilled, type RouteEvent, type RouteOption, type RouteStage, type DexData, type HpState, type Member, type Mon, type Move, type NextInfo, type Stages, type Status, type TypeName } from './types';
 
@@ -570,6 +570,8 @@ export class Advisor {
     type Row = {
       move: string; type: string; cat: string; power: number; label: string; maxName?: string; maxText?: string;
       score: number; mult?: number; tags: string[]; support?: string; pick?: boolean; pp: number; ppMax: number; out?: boolean;
+      /** expected damage of one use as a share of the foe's HP bar (the foe is Dynamaxed: see FOE_HP) */
+      dmg?: number;
       /** the move whose PP this row spends (a Max Move draws on the move it replaced) */
       ppFrom: string;
     };
@@ -621,7 +623,7 @@ export class Advisor {
         const alt = usable.filter((x) => x.mv.name !== n).map((x) => (maxed ? x.mx.v : x.n.v));
         if (alt.length && Math.max(...alt) >= 0.7 * score) { score *= 0.75; tags.push(`save PP for ${i.boss!.name} (${base.pp} left)`); }
       }
-      return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, maxName: mm.name, maxText: mm.text, score, mult: src.h.mult, tags, ...base };
+      return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, maxName: mm.name, maxText: mm.text, score, mult: src.h.mult, dmg: fail ? 0 : (src.v * mySt(mv.cat)) / FOE_HP, tags, ...base };
     });
     // a charge move started last turn finishes now, free of PP; after Hyper Beam you rest
     const pend = i.pending && !maxed ? i.pending : null;

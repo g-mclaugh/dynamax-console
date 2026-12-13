@@ -195,22 +195,21 @@ function compute(s, ctl, data, foes) {
       // why this route: the team's strength in each fight ahead, the encounters on it, and how the next-best path at the fork compares
       try {
         const steps = adviseMap.best.steps || [], from = adviseMap.from || 0;
-        const EV = { berries: 'berries (heal)', backpacker: 'a backpacker (item)', scientist: 'a scientist (trade)' };
         res.stepInfo = {};
         steps.forEach((st, i) => { res.stepInfo[from + i] = { strength: Math.round(st.strength), event: st.event || null, faints: st.faints || 0 }; });
         const optName = (f, k) => { const o = stages[f] && stages[f].options[k]; return o ? (o.monGuess || (o.type ? o.type[0].toUpperCase() + o.type.slice(1) : 'unread')) : '?'; };
         let alt = null;
         if (adviseMap.fork >= 0) { const bk = res.path[adviseMap.fork]; for (const [k, sc] of res.byOption) if (k !== bk && (!alt || sc > alt.score)) alt = { k, score: sc }; }
+        // short: it sits under the route cards and must fit the Right now card (Garrett, Dec 12: it ran off the card)
         const why = [];
-        why.push(alt ? `Scores ${res.score}, the ${optName(adviseMap.fork, alt.k)} path ${Math.round(alt.score)}.` : `Scores ${res.score} (the only way on).`);
-        if (steps.length) {
+        why.push(alt ? `score ${res.score} vs ${optName(adviseMap.fork, alt.k)} ${Math.round(alt.score)}` : `score ${res.score}, the only way on`);
+        if (steps.length > 1) {
           const hard = steps.reduce((a, b2) => (b2.strength < a.strength ? b2 : a));
-          const easy = steps.reduce((a, b2) => (b2.strength > a.strength ? b2 : a));
-          if (steps.length > 1) why.push(`Hardest: ${hard.title} vs ${hard.foe} (team ${Math.round(hard.strength)}/100); easiest: ${easy.title} (${Math.round(easy.strength)}).`);
-          const evs = steps.filter((st) => st.event).map((st) => `${EV[st.event] || st.event} before ${st.title}`);
-          if (evs.length) why.push('On the way: ' + evs.join(', ') + '.');
+          why.push(`toughest: ${hard.title} vs ${hard.foe} (team ${Math.round(hard.strength)})`);
         }
-        if (adviseMap.best.survive != null) why.push(`Hearts last the whole way about ${Math.round(adviseMap.best.survive * 100)}% of the time.`);
+        const evs = steps.filter((st) => st.event).map((st) => `${{ berries: 'berries', backpacker: 'item', scientist: 'trade' }[st.event] || st.event} before ${st.title}`);
+        if (evs.length) why.push(evs.join(', '));
+        if (adviseMap.best.survive != null) why.push(`hearts last ${Math.round(adviseMap.best.survive * 100)}%`);
         res.routeWhy = why;
       } catch (e) { /* the route without its reasons */ }
       return res;
@@ -352,7 +351,8 @@ function computeFight(s, ctl, data, memo) {
       .map((m) => ({ name: m.name || 'Teammate', mon: adv.mon(m.mon), b: maxBest(adv.mon(m.mon)) })).filter((x) => x.b).sort((a, b2) => b2.b.v - a.b.v);
     const top = mates[0];
     if (!maxed && !f.dynamax.me_active && mine && top && top.b.v >= mine.v * 1.25 && top.b.v - mine.v >= 0.05) {
-      const pc = (v) => (v >= 1 ? '100%+' : Math.round(v * 100) + '%');
+      // damage as a share of the foe's HP bar: the foe is a Dynamaxed raid Pokemon with about 4x the HP a plain calc gives
+      const pc = (v) => { v /= DMX.FOE_HP || 4; return v >= 1 ? '100%+' : Math.round(v * 100) + '%'; };
       const MAXN = { normal: 'Strike', fire: 'Flare', water: 'Geyser', electric: 'Lightning', grass: 'Overgrowth', ice: 'Hailstorm', fighting: 'Knuckle', poison: 'Ooze', ground: 'Quake', flying: 'Airstream', psychic: 'Mindstorm', bug: 'Flutterby', rock: 'Rockfall', ghost: 'Phantasm', dragon: 'Wyrmwind', dark: 'Darkness', steel: 'Steelspike', fairy: 'Starfall' };
       const mt = adv.move(top.b.move), mxName = mt && MAXN[lc(mt.type)] ? 'Max ' + MAXN[lc(mt.type)] : 'its Max Move';
       res.dmaxBy = { name: top.name, mon: top.mon.name, move: top.b.move, theirs: top.b.v, mine: mine.v };
@@ -368,7 +368,7 @@ function computeFight(s, ctl, data, memo) {
     if (!row && maxed) row = r.rows[i];
     // while Dynamaxed the menu shows Max Moves: name the row as the game does ("Max Geyser"), not by the move it replaces
     const maxName = !maxed ? null : m.shown && /^(max|g-max)\s/i.test(m.shown.trim()) ? m.shown.trim() : row && row.maxName ? row.maxName : null;
-    return { y: m.y == null ? null : m.y, shown: m.shown, score: row ? row.score : null, pick: !!(row && row.pick), out: !!(row && row.out), tag: row ? (row.tags[0] || '') : '',
+    return { y: m.y == null ? null : m.y, shown: m.shown, score: row ? row.score : null, dmg: row && row.dmg != null ? row.dmg : null, cat: row ? row.cat : null, pick: !!(row && row.pick), out: !!(row && row.out), tag: row ? (row.tags[0] || '') : '',
       label: maxName ? maxName + (row && row.label && !/^max|^g-max/i.test(row.label) ? ' (' + row.label + ')' : '') : row ? row.label : (m.shown || '') };
   });
   return res;

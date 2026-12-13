@@ -21,6 +21,7 @@ var DMX = (() => {
   var entry_exports = {};
   __export(entry_exports, {
     Advisor: () => Advisor,
+    FOE_HP: () => FOE_HP,
     HP_FRAC: () => HP_FRAC,
     ROW_SIZES: () => ROW_SIZES
   });
@@ -28,6 +29,7 @@ var DMX = (() => {
   // src/calc.ts
   var AVG_IV = 15;
   var DYNAMAX_HP = 1.5;
+  var FOE_HP = 4;
   var statAt = (base, level, hp = false) => {
     const core = Math.floor((2 * base + AVG_IV) * level / 100);
     return hp ? core + level + 10 : core + 5;
@@ -307,7 +309,6 @@ var DMX = (() => {
       this.byId = new Map([...d.rentals, ...d.bosses].map((m) => [m.id, m]));
       this.pool = d.rentals;
     }
-    d;
     mc = /* @__PURE__ */ new Map();
     gc = /* @__PURE__ */ new Map();
     moveMap;
@@ -915,7 +916,7 @@ var DMX = (() => {
             tags.push(`save PP for ${i.boss.name} (${base.pp} left)`);
           }
         }
-        return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, maxName: mm.name, maxText: mm.text, score, mult: src.h.mult, tags, ...base };
+        return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, maxName: mm.name, maxText: mm.text, score, mult: src.h.mult, dmg: fail ? 0 : src.v * mySt(mv.cat) / FOE_HP, tags, ...base };
       });
       const pend = i.pending && !maxed ? i.pending : null;
       if (pend?.kind === "finish" && rows[pend.k]) {

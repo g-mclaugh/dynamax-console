@@ -4,6 +4,12 @@ import type { DexData, Mon, Move, Stages, StageKey, Stats, TypeName } from './ty
 export const AVG_IV = 15;
 /** Dynamax HP multiplier (Dynamax Level 0 is x1.5; used as the conservative figure). */
 export const DYNAMAX_HP = 1.5;
+/**
+ * The foes in a Dynamax Adventure are Dynamaxed raid Pokémon with far more HP than their HP stat: measured from 40 of your own
+ * logged hits (Dec 2026 runs: the foe's HP bar before and after), the bar drops about a quarter of what `hit()` gives
+ * (median ratio ~4 for regular foes and for the legendary). Damage shown as "% of its HP" divides by this.
+ */
+export const FOE_HP = 4;
 
 export const statAt = (base: number, level: number, hp = false) => {
   const core = Math.floor(((2 * base + AVG_IV) * level) / 100);

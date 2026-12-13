@@ -96,7 +96,12 @@
   .bar i{display:block;height:100%;background:linear-gradient(90deg,#8a5cff,#ff3d7f)}
   .row.best .bar i{background:linear-gradient(90deg,#16a34a,#22e06b)}
   .sc{text-align:right;font-weight:900;font-size:22px}
+  .rows.fight .row{grid-template-columns:1fr 150px 96px}
+  .sc.dmg{line-height:1}.sc.dmg .u{font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.04em;margin-top:3px}
+  .why{margin-top:10px;font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .legend{font-size:13px;margin:-4px 0 6px}
   .cards{display:flex;flex-direction:column;gap:12px}
+  .cards.route{gap:8px}.cards.route .card{padding:6px 14px}.cards.route .mon .nm{font-size:21px}.cards.route .mon .sub{margin-top:3px}
   .card{display:flex;align-items:center;gap:16px;padding:12px 16px;border-radius:14px;background:var(--panel2);border:1px solid var(--line)}
   .card.best{border-color:var(--green);box-shadow:0 0 22px rgba(34,224,107,.25);background:linear-gradient(90deg,rgba(34,224,107,.16),transparent)}
   .card .rk{font-size:30px;font-weight:900;width:44px;text-align:center;color:var(--dim)}
@@ -203,6 +208,13 @@ const TCOL = { normal: '#9fa19f', fire: '#e62829', water: '#2980ef', grass: '#3f
 const FORM_SPRITE = { '026-a': '0026-1', '028-a': '0028-1', '051-a': '0051-1', '053-a': '0053-1', '105-a': '0105-1', '110-g': '0110-1', '122-g': '0122-1',
   '264-g': '0264-1', '618-g': '0618-1', '745-m': '0745-1', '550-b': '0550-1', '423-e': '0423-1' };
 let data, atlas, INDEX, j, ctl = {}, MON = {};
+// a move row's right-hand cell: the damage it should do as a share of the foe's HP bar (not the score: the bar is that)
+function dmgCell(m) {
+  if (m.out || m.score == null) return '';
+  if (m.cat === 'status' || m.dmg == null) return '<div class="u">' + (m.cat === 'status' ? 'SUPPORT' : '') + '</div>';
+  const p = Math.round(m.dmg * 100);
+  return `<div>${m.dmg <= 0 ? '0%' : p < 1 ? '<1%' : '≈' + Math.min(p, 100) + '%'}</div><div class="u">OF ITS HP</div>`;
+}
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const post = (p) => fetch('/api/control', { method: 'POST', body: JSON.stringify(p) });
 const fullName = (m) => m ? (m.form ? m.form + ' ' : '') + m.name : '?';
@@ -248,8 +260,8 @@ function drawNow(s) {
       } else if (ft.ok) {
         const call = ft.dyn && ft.dyn.call;
         const dyn = !ft.maxed && call === 'now' && s.fight.dynamax.ready ? '<span class="call now">DYNAMAX NOW</span>' : call === 'first' ? '<span class="call hold">Dynamax next turn</span>' : call === 'hold' ? '<span class="call hold">Hold Dynamax for the boss</span>' : call === 'skip' ? '<span class="call hold">No Dynamax: finish it</span>' : call === 'pass' && ft.dmaxBy ? `<span class="call hold">Let ${esc(ft.dmaxBy.name)} Dynamax</span>` : ft.maxed ? '<span class="call now">DYNAMAXED</span>' : '';
-        const rows = ft.menu.filter((m) => m.label).map((m) => `<div class="row ${m.pick ? 'best' : ''} ${m.out ? 'out' : ''}"><div><div class="n">${esc(m.label)}</div><div class="t">${esc(m.out ? 'no PP left' : m.tag)}</div></div><div class="bar"><i style="width:${Math.round((m.score || 0) * 100)}%"></i></div><div class="sc">${m.score == null ? '' : Math.round(m.score * 100)}</div></div>`).join('');
-        h = vs + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="hero" style="font-size:34px;margin:0">${esc(ft.headline)}</div>${dyn}</div><div style="height:12px"></div><div class="rows fight">${rows || '<div class="dim">Open the move menu to score your moves.</div>'}</div>` +
+        const rows = ft.menu.filter((m) => m.label).map((m) => `<div class="row ${m.pick ? 'best' : ''} ${m.out ? 'out' : ''}"><div><div class="n">${esc(m.label)}</div><div class="t">${esc(m.out ? 'no PP left' : m.tag)}</div></div><div class="bar"><i style="width:${Math.round((m.score || 0) * 100)}%"></i></div><div class="sc dmg">${dmgCell(m)}</div></div>`).join('');
+        h = vs + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="hero" style="font-size:34px;margin:0">${esc(ft.headline)}</div>${dyn}</div><div style="height:12px"></div>${rows ? '<div class="dim legend">Bar: how good the move is this turn. Right: damage it should do to the foe’s HP bar.</div>' : ''}<div class="rows fight">${rows || '<div class="dim">Open the move menu to score your moves.</div>'}</div>` +
           (ft.dmaxBy ? `<div class="dim" style="margin-top:10px;font-size:16px">⭐ ${esc(ft.dyn && ft.dyn.call === 'pass' ? ft.dyn.text : ft.notes[0])}</div>` : '');
       } else h = vs + waiting(ft.why);
     } else if (scr === 'swap' || scr === 'catch') {
@@ -285,15 +297,15 @@ function drawNow(s) {
       tag = 'Choose a path';
       if (r && r.ok && r.source === 'map') {
         const k = r.path[r.row], o = r.stages && r.stages[r.row] && r.stages[r.row][k];
-        h = `<div class="dim" style="font-size:18px">Take</div><div class="hero">${o ? esc(o.guess || (o.type ? o.type.toUpperCase() : 'UNREAD')) : '?'} path</div><div class="sub" style="display:flex;gap:8px">${o ? tchip(o.type) : ''}</div><div style="height:22px"></div><div class="dim" style="font-size:15px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:10px">Best route from here</div><div class="cards">` +
+        h = `<div style="display:flex;align-items:center;gap:12px"><div class="hero" style="font-size:38px;margin:0"><span style="font-size:20px">Take the </span>${o ? esc(o.guess || (o.type ? o.type.toUpperCase() : 'UNREAD')) : '?'} path</div>${o ? tchip(o.type) : ''}</div><div class="dim" style="font-size:13px;letter-spacing:.14em;text-transform:uppercase;margin:12px 0 8px">Best route from here</div><div class="cards route">` +
           [r.row, r.row + 1, r.row + 2, 3].filter((f, i, a) => f <= 3 && a.indexOf(f) === i).map((f) => {
             const kk = r.path[f], oo = f < 3 && r.stages[f] ? r.stages[f][kk] : null, bossId = (s.bosses || []).length > 1 ? null : (s.bosses || [])[0] || ctl.boss;
             const guessId = oo && oo.guess && Object.values(MON).find((m) => fullName(m).toLowerCase() === oo.guess.toLowerCase() || m.name.toLowerCase() === oo.guess.toLowerCase());
             const si = (r.stepInfo || {})[f], tip = si ? `team strength ${si.strength}/100${si.event ? ', ' + si.event + ' before it' : ''}` : '';
             return `<div class="card ${f === r.row ? 'best' : ''}" title="${esc(tip)}"><div class="rk" style="font-size:16px;width:70px">${f === 3 ? 'BOSS' : 'FIGHT ' + (f + 1)}${si ? `<div class="dim" style="font-size:12px;font-weight:600;letter-spacing:0">team ${si.strength}</div>` : ''}</div>` +
-              (f === 3 ? (bossId ? monBlock(bossId, 64) : `<div class="mon"><div class="mystery" style="align-items:center"><div class="q" style="width:64px;height:64px;font-size:40px">?</div><span class="dim">mystery boss (${(s.bosses || []).length} possible)</span></div></div>`) : guessId ? monBlock(guessId.id, 64) : `<div class="mon"><div class="sub">${oo ? tchip(oo.type) : '?'}</div><span class="dim">species unknown</span></div>`) + '</div>';
-          }).join('') + '</div>' + ((r.routeWhy || []).length ? `<div class="dim" style="margin-top:12px;font-size:15px;line-height:1.35" title="${esc(r.routeWhy.join(' '))}"><b style="color:var(--text,#fff)">Why:</b> ${esc(r.routeWhy.join(' '))}</div>` : '') + (r.bossNote ? `<div class="dim" style="margin-top:12px;font-size:15px">${esc(r.bossNote)}</div>` : '') +
-          ((r.pinned || []).some((x) => x != null) ? `<div style="margin-top:12px;font-size:15px;color:#ffb020">📌 Planned through the fight you pinned on the map (tap it again to undo).</div>` : `<div class="dim" style="margin-top:12px;font-size:14px">Going another way? Tap that fight on the map and the route re-plans through it.</div>`) + unsureBox(r);
+              (f === 3 ? (bossId ? monBlock(bossId, 48) : `<div class="mon"><div class="mystery" style="align-items:center"><div class="q" style="width:48px;height:48px;font-size:30px">?</div><span class="dim">mystery boss (${(s.bosses || []).length} possible)</span></div></div>`) : guessId ? monBlock(guessId.id, 48) : `<div class="mon"><div class="sub">${oo ? tchip(oo.type) : '?'}</div><span class="dim">species unknown</span></div>`) + '</div>';
+          }).join('') + '</div>' + ((r.routeWhy || []).length ? `<div class="dim why" title="${esc(r.routeWhy.join(' · '))}"><b style="color:var(--text,#fff)">Why:</b> ${esc(r.routeWhy.join(' · '))}</div>` : '') + (r.bossNote ? `<div class="dim" style="margin-top:6px;font-size:14px">${esc(r.bossNote)}</div>` : '') +
+          ((r.pinned || []).some((x) => x != null) ? `<div style="margin-top:6px;font-size:14px;color:#ffb020">📌 Planned through the fight you pinned on the map (tap it again to undo).</div>` : `<div class="dim" style="margin-top:6px;font-size:13px">Going another way? Tap that fight on the map and the route re-plans through it.</div>`) + unsureBox(r);
       } else if (r && r.ok && r.source === 'types') {
         const mx = Math.max(1, ...r.ranks.map((x) => x.score));
         h = `<div class="dim" style="font-size:18px">Take the</div><div class="hero">${esc(r.ranks[0].type.toUpperCase())} path</div><div style="height:14px"></div><div class="rows">` +
