@@ -447,6 +447,8 @@ def place(res, evs):
             if len(cs) >= 2:
                 # a stretch only ONE of its fights uses is that fight's own line into the crossroads, wherever the thinned floor put
                 # the junction (run_163706: the scientist on 2C's line counted as past the crossroads, so it showed on 3 lines out)
+                if len(srcs) >= 2 and srcs < cs and y > c['y'] + 5:
+                    return False      # below the crossroads, shared by only some of its fights: a line in (see below)
                 return len(srcs) >= 2
             return y <= c['y'] + 5
         ci = next((i for i, c in enumerate(cross) if past(c)), None)
@@ -456,6 +458,21 @@ def place(res, evs):
                 e = dict(kind=kind, f=hits[0][0][0], k=ks[0], j=tid[1], cross=ci, ks=ks)
                 if e not in out:
                     out.append(e)
+            continue
+        # below a crossroads, on a stretch the thinned floor gave to two of its fights (run_165057: berries on 2C's line in, the
+        # skeleton ran 2B's line through it too, so they showed past the crossroads on 3A and 3B): the fight whose straight line
+        # to the crossroads passes nearest owns it
+        into = next((c for c in cross if len(srcs) >= 2 and srcs < {tuple(s_) for s_ in c['sources']} and y > c['y'] + 5), None)
+        if into is not None and 'centers' in res:
+            def segd(sid):
+                cx, cy = res['centers'][tuple(sid)]
+                ax, ay, bx, by = cx / 1.5, cy / 1.5, into['x'], into['y']
+                t = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / max(1e-6, (bx - ax) ** 2 + (by - ay) ** 2)))
+                return np.hypot(x - (ax + t * (bx - ax)), y - (ay + t * (by - ay)))
+            own = min(srcs, key=segd)
+            e = dict(kind=kind, f=own[0], k=own[1], j=None)
+            if e not in out:
+                out.append(e)
             continue
         for sid, tid in hits:
             pre = any(tuple(sid) in {tuple(s_) for s_ in c['sources']} and (len(c['sources']) >= 2 and len(srcs) == 1 and y > c['y'] - 150 or y > c['y'] + 5)
