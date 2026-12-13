@@ -30,8 +30,8 @@
   .row.swp{grid-template-columns:1fr auto}
   .verdict{font-weight:800;font-size:17px;padding:6px 12px;border-radius:10px;background:#2a3050;white-space:nowrap}
   .vclearupgrade{background:#0f3a22;color:var(--green)} .vslightupgrade{background:#25331a;color:#b8e07a} .vabouteven{color:#c9cde0} .vworse{background:#3a1418;color:#ff8a8a}
-  .silc{display:flex;align-items:center;gap:10px;margin-bottom:6px}
-  .silc img{width:64px;height:64px;border-radius:8px;background:#000;image-rendering:pixelated;flex:none}
+  .silc{display:flex;align-items:center;gap:10px;margin-bottom:6px;font-size:14px;line-height:1.25;min-height:44px}
+  .silc img{width:44px;height:44px;border-radius:8px;background:#000;image-rendering:pixelated;flex:none}
   .caught{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .cg{background:#1c2033;border:1px solid #2e3452;border-radius:14px;padding:8px 10px}
   .cg.cgb{border-color:#ff4f8b;grid-column:1/-1}
@@ -146,7 +146,7 @@
   .rowlab{position:absolute;left:0;font-size:13px;font-weight:800;letter-spacing:.14em;color:var(--dim);text-transform:uppercase;transform:translateY(-50%)}
   .lairimg{position:absolute;inset:0;background:#000;display:none;z-index:5;border-radius:12px;overflow:auto}
   .lairimg img{width:100%}
-  .checks{font-size:15px;line-height:1.55;max-height:150px;overflow:auto}
+  .checks{font-size:15px;line-height:1.55;max-height:100%;overflow:auto}
   /* setup */
   .bosses{display:flex;gap:10px;flex-wrap:wrap;max-height:300px;overflow:hidden}
   .mystery{display:flex;gap:14px;align-items:flex-start;width:100%}
@@ -182,8 +182,8 @@
       <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
         <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
       </section>
-      <section class="panel" style="flex:1"><h3>Silhouettes &amp; battle log <span class="tag"><button id="expBtn" style="padding:4px 10px;font-size:13px" title="Pack the silhouettes your console learnt into a zip to share">Export new silhouettes</button> &nbsp; <a href="/pending" target="_blank">Name the silhouettes →</a></span></h3><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;height:calc(100% - 30px)"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
+      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="expBtn" style="padding:4px 10px;font-size:13px" title="Pack the silhouettes your console learnt into a zip to share">Export new silhouettes</button> &nbsp; <a href="/pending" target="_blank">Name the silhouettes →</a></span></h3><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section>
     </div>
     <div class="col">
@@ -218,10 +218,12 @@ function dmgCell(m) {
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const post = (p) => fetch('/api/control', { method: 'POST', body: JSON.stringify(p) });
 const fullName = (m) => m ? (m.form ? m.form + ' ' : '') + m.name : '?';
-function spr(id, size, shiny) {
+function spr(id, size, shiny, female) {
   const m = MON[id];
   if (!m || !atlas) return `<span class="spr" style="width:${size}px;height:${size}px"></span>`;
-  const ix = INDEX.get(FORM_SPRITE[m.id] || String(m.dex).padStart(4, '0'));
+  const stem = FORM_SPRITE[m.id] || String(m.dex).padStart(4, '0');
+  // species whose female looks different (Jellicent, Frillish, Meowstic...) have a "-f" sprite; its shiny differs too
+  const ix = (female && INDEX.get(stem + '-f')) ?? INDEX.get(stem);
   if (ix == null) return `<span class="spr" style="width:${size}px;height:${size}px"></span>`;
   return `<span class="spr" style="width:${size}px;height:${size}px;background-image:url(${shiny ? 'sprites-shiny.webp' : 'sprites-regular.webp'});background-size:${size * atlas.cols}px ${size * atlas.rows}px;background-position:${-(ix % atlas.cols) * size}px ${-Math.floor(ix / atlas.cols) * size}px"></span>`;
 }
@@ -252,7 +254,7 @@ function drawNow(s) {
     } else if (scr === 'battle') {
       const ft = computeFight(s, ctl, data, j.memo), b = s.battle || {};
       // the turn counts up when the command menu comes back: on the menus you are choosing it, off them it is being played out
-      const tn = (s.fight && s.fight.turn) || 0, tturn = !tn ? 'starting' : s.fight.choosing ? `<span class="good">choose turn ${tn}</span>` : `turn ${tn} playing`;
+      const tn = (s.fight && s.fight.turn) || 0, tturn = !tn ? 'starting' : s.fight.choosing ? `<span class="${tn >= 8 ? 'bad' : 'good'}">choose turn ${tn}/10</span>` : `turn ${tn}/10 playing`;
       tag = `Fight ${s.fight_no || '?'} · ${tturn}` + (s.fight && s.fight.weak ? ' · <span class="bad">acts twice</span>' : '');
       const vs = `<div class="vs">${fightCard(b.me || ctl.me, s.fight && s.fight.me_down ? 0 : b.hp != null && b.hpmax ? b.hp / b.hpmax : null, 'YOU', '')}<div class="x">VS</div>${fightCard(b.foe, b.foe_hp, 'FOE', 'foe')}</div>`;
       if (ft.ok && ft.cheer) {
@@ -261,7 +263,7 @@ function drawNow(s) {
         const call = ft.dyn && ft.dyn.call;
         const dyn = !ft.maxed && call === 'now' && s.fight.dynamax.ready ? '<span class="call now">DYNAMAX NOW</span>' : call === 'first' ? '<span class="call hold">Dynamax next turn</span>' : call === 'hold' ? '<span class="call hold">Hold Dynamax for the boss</span>' : call === 'skip' ? '<span class="call hold">No Dynamax: finish it</span>' : call === 'pass' && ft.dmaxBy ? `<span class="call hold">Let ${esc(ft.dmaxBy.name)} Dynamax</span>` : ft.maxed ? '<span class="call now">DYNAMAXED</span>' : '';
         const rows = ft.menu.filter((m) => m.label).map((m) => `<div class="row ${m.pick ? 'best' : ''} ${m.out ? 'out' : ''}"><div><div class="n">${esc(m.label)}</div><div class="t">${esc(m.out ? 'no PP left' : m.tag)}</div></div><div class="bar"><i style="width:${Math.round((m.score || 0) * 100)}%"></i></div><div class="sc dmg">${dmgCell(m)}</div></div>`).join('');
-        h = vs + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="hero" style="font-size:34px;margin:0">${esc(ft.headline)}</div>${dyn}</div><div style="height:12px"></div>${rows ? '<div class="dim legend">Bar: how good the move is this turn. Right: damage it should do to the foe’s HP bar.</div>' : ''}<div class="rows fight">${rows || '<div class="dim">Open the move menu to score your moves.</div>'}</div>` +
+        h = vs + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="hero" style="font-size:34px;margin:0">${esc(ft.headline)}</div>${dyn}</div>${ft.turnNote ? `<div class="${ft.race ? 'bad' : 'dim'}" style="font-size:16px;margin-top:8px;font-weight:${ft.race ? 800 : 500}">⏱ ${esc(ft.turnNote)}</div>` : ''}<div style="height:12px"></div>${rows && !ft.turnNote ? '<div class="dim legend">Bar: how good the move is this turn. Right: damage it should do to the foe’s HP bar.</div>' : ''}<div class="rows fight">${rows || '<div class="dim">Open the move menu to score your moves.</div>'}</div>` +
           (ft.dmaxBy ? `<div class="dim" style="margin-top:10px;font-size:16px">⭐ ${esc(ft.dyn && ft.dyn.call === 'pass' ? ft.dyn.text : ft.notes[0])}</div>` : '');
       } else h = vs + waiting(ft.why);
     } else if (scr === 'swap' || scr === 'catch') {
@@ -324,8 +326,8 @@ function drawNow(s) {
       const got = ['1', '2', '3', '4'].filter((n) => F[n] && (!R[n] || R[n].caught || (n === '4' && won)));
       h = `<div style="display:flex;align-items:center;gap:16px"><div style="font-size:54px">${won ? '🏆' : '🎒'}</div><div><div class="hero" style="font-size:34px;margin:0">${won ? 'Boss caught!' : 'Choose one to keep'}</div>` +
         `<div class="dim" style="font-size:16px">The game shows no shiny marker: compare each one's colours.</div></div></div><div style="height:14px"></div>` +
-        `<div class="caught">${got.map((n) => `<div class="cg ${n === '4' ? 'cgb' : ''}"><div class="cn">${n === '4' ? 'BOSS' : 'FIGHT ' + n} · ${esc(fullName(MON[F[n]]))}</div>` +
-          `<div class="pair"><div>${spr(F[n], 96, false)}<span>regular</span></div><div>${spr(F[n], 96, true)}<span class="sh">✨ shiny</span></div></div></div>`).join('') || '<div class="dim">No catches read this run.</div>'}</div>`;
+        `<div class="caught">${got.map((n) => { const g = (s.genders || {})[n], fem = g === 'f'; return `<div class="cg ${n === '4' ? 'cgb' : ''}"><div class="cn">${n === '4' ? 'BOSS' : 'FIGHT ' + n} · ${esc(fullName(MON[F[n]]))}${g ? ` <span style="color:${fem ? '#ff6b8a' : '#5aa9ff'}">${fem ? '♀' : '♂'}</span>` : ''}</div>` +
+          `<div class="pair"><div>${spr(F[n], 96, false, fem)}<span>regular</span></div><div>${spr(F[n], 96, true, fem)}<span class="sh">✨ shiny</span></div></div></div>`; }).join('') || '<div class="dim">No catches read this run.</div>'}</div>`;
     } else h = waiting(scr === 'boss_pick' ? 'Choose the legendary you are hunting.' : 'Waiting for a screen to advise on…');
   } catch (e) { h = `<div class="bad">advice failed: ${esc(e.message)}</div>`; }
   setHTML($('nowTag'), tag); setHTML($('now'), h);

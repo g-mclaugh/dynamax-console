@@ -59,6 +59,8 @@ export function failsNow(n: string, c: { terrain?: string | null; foeStatus?: St
 export const RECHARGE = new Set(['Hyper Beam', 'Giga Impact']);
 export const TWO_TURN = new Set(['Solar Beam', 'Skull Bash', 'Sky Attack', 'Meteor Beam', 'Hyper Beam', 'Giga Impact', 'Dive', 'Dig', 'Fly', 'Bounce', 'Solar Blade', 'Phantom Force', 'Shadow Force', 'Razor Wind', 'Sky Drop']);
 /** Two-turn moves that hide the user on the first turn, so the foe's attack that turn misses. */
+/** A Dynamax Adventure fight ends after turn 10: a foe still up blows the whole team out of the den. */
+const TURN_LIMIT = 10;
 const SEMI_INVULNERABLE = new Set(['Dive', 'Dig', 'Fly', 'Bounce', 'Phantom Force', 'Shadow Force']);
 const twoTurnLabel = (n: string) => (['Hyper Beam', 'Giga Impact'].includes(n) ? 'two-turn move: you lose the next turn recharging' : SEMI_INVULNERABLE.has(n) ? 'two-turn move: you hide this turn and hit next turn' : 'two-turn move: charges this turn, hits next turn');
 const sigmoid = (x: number) => 100 / (1 + Math.exp(-x));
@@ -512,6 +514,8 @@ export class Advisor {
     terrain?: string | null;
     /** the foe acts twice this turn */
     twice?: boolean;
+    /** turns the foe should still take to go down at the pace seen so far this fight (foe HP bar per turn), when known */
+    paceTurns?: number | null;
     /** a two-turn move in progress (index into your moves) */
     pending?: { k: number; kind: 'finish' | 'recharge' } | null;
   }) {
@@ -527,6 +531,12 @@ export class Advisor {
     // regular fights last ~3 turns, the boss 4-7 (the team does about 1.4x your best hit a turn, misses and weak CPUs included)
     const myBest = Math.max(0.02, ...this.damaging(me).map((mv) => this.attackValue(me, mv, foe).v));
     const turnsLeft = Math.max(1, Math.min(10, Math.ceil((i.foeHp ?? 1) / (myBest * 1.4))));
+    // The 10-turn limit: a foe still up after turn 10 blows the whole team out, whatever hearts are left (Garrett, Dec 12: Tapu
+    // Fini outlasted 10 turns). When the pace seen so far (else the estimate) needs more turns than remain, it is a damage race.
+    const remaining = Math.max(1, TURN_LIMIT + 1 - Math.max(1, i.turn));
+    const needTurns = i.paceTurns != null ? i.paceTurns : i.foeHp != null ? turnsLeft : null;
+    const race = i.turn >= 3 && needTurns != null && needTurns > remaining;   // the first turns' pace says little
+    const close = !race && needTurns != null && needTurns > remaining - 2 && i.turn >= 4;
     const sup = this.supportOptions(me, foe, { allies: i.allies, humans: i.humans, turn: i.turn, myHp: hpF, lowestAllyHp: i.lowestAllyHp, stages: i.stages, foeStages: i.foeStages, foeStatus: i.foeStatus, turnsLeft });
     const supBy = new Map(sup.map((s) => [s.move, s]));
     const idx = new Map(me.moves.map((n, k) => [n, k]));
@@ -588,6 +598,7 @@ export class Advisor {
         const s = supBy.get(n);
         let sc = (s?.k ?? 0.03) * bestN;
         if (['Protect', 'Detect', 'Endure', 'King’s Shield', 'Spiky Shield', 'Baneful Bunker'].includes(n) && worst >= 1 && hearts <= 2) sc = Math.max(sc, (hearts <= 1 ? 0.9 : 0.5) * bestN);
+        if (race && n !== 'Helping Hand') { sc *= 0.3; tags.unshift('no time: the 10-turn limit'); }
         return { move: n, type: mv.type, cat: 'status', power: 0, label: s?.label ?? 'Status', score: sc, tags, support: s?.why || mv.effect.slice(0, 80), ...base };
       }
       const a = attacks.find((x) => x.mv.name === n)!;
@@ -613,13 +624,13 @@ export class Advisor {
         tags.push(twoTurnLabel(n));
       }
       if (mv.acc && mv.acc < 100 && !maxed) tags.push(`${Math.min(100, Math.round(mv.acc * (me.accMult ?? 1)))}% accurate`);
-      const need = i.boss && !foe.boss ? needOf(n) : 0;
+      const need = i.boss && !foe.boss && !race ? needOf(n) : 0;   // in a race, losing this fight ends the run: spend PP now
       if (need > 0 && base.pp <= need && !(bossBest && bossBest.n === n)) {
         // a move that is the usual best in the fights still to come: keep some for them if a nearly as good move is free
         const alt = usable.filter((x) => x.mv.name !== n).map((x) => (maxed ? x.mx.v : x.n.v));
         if (alt.length && Math.max(...alt) >= 0.8 * score) { score *= 0.85; tags.push(`save PP for the next fights (${base.pp} left)`); }
       }
-      if (bossBest && bossBest.n === n && base.pp <= bossNeed) {
+      if (bossBest && bossBest.n === n && base.pp <= bossNeed && !race) {
         const alt = usable.filter((x) => x.mv.name !== n).map((x) => (maxed ? x.mx.v : x.n.v));
         if (alt.length && Math.max(...alt) >= 0.7 * score) { score *= 0.75; tags.push(`save PP for ${i.boss!.name} (${base.pp} left)`); }
       }
@@ -667,6 +678,7 @@ export class Advisor {
         && this.matchup(me, i.foe, { allies: i.allies, humans: i.humans }) >= 60) {
       dyn = { call: 'hold', text: `Hold the Dynamax: this fight is comfortable without it, and skipping it brings your Dynamax in the ${i.boss.name} fight a few turns sooner.` };
     }
+    if (race && dyn.call === 'hold') dyn = { call: 'now', text: 'Dynamax now: at this pace the foe outlasts the 10-turn limit, so every bit of damage counts.' };
     // the foe is nearly down: the team should finish it this turn, and the Dynamax animation would only slow the turn
     // (Garrett, run 9: told to Dynamax on fight 2's last turn). The energy is then wasted for this fight, which costs nothing.
     if (['now', 'first', 'hold'].includes(dyn.call) && i.foeHp != null && i.foeHp <= (foe.boss ? 0.12 : 0.25) && i.allies > 0) {
@@ -679,6 +691,8 @@ export class Advisor {
         ? (top.cat === 'status' ? `Use Max Guard` : `Use ${top.maxName ?? top.move}`)
         : top.cat === 'status' ? `Use ${top.move} (${top.label.toLowerCase()})` : `Use ${top.move}`;
     const notes = [
+      race ? `Turn limit: ${i.foe.name} needs ~${Math.ceil(needTurns!)} more turns at this pace, only ${remaining} left (then everyone is blown out). Strongest attacks only.`
+        : close ? `Turn ${i.turn}/${TURN_LIMIT}: ~${Math.ceil(needTurns!)} turns of damage still needed, ${remaining} left. Keep attacking.` : '',
       me.lock ? 'You hold a Choice item: you stay locked into the first move you use, so open with your best one. Dynamax unlocks you.' : '',
       me.noStatus ? 'Assault Vest: you cannot use status moves.' : '',
       hearts <= 1 ? 'Last heart: one more faint by anyone ends the run. Play safe.' : hearts === 2 && worst >= 1 ? 'Two hearts left and this foe can knock you out this turn.' : '',
@@ -689,7 +703,7 @@ export class Advisor {
       i.status === 'brn' && rows.some((r) => r.pick && r.cat === 'physical') ? 'Burned: your physical attacks do half damage.' : ''
     ].filter(Boolean);
     return {
-      headline, rows, threats, dyn, support: sup.filter((s) => s.k >= 0.3).slice(0, 3), notes,
+      headline, rows, threats, dyn, race, turnsNeeded: needTurns, turnsRemaining: remaining, support: sup.filter((s) => s.k >= 0.3).slice(0, 3), notes,
       turnWarning: i.turn >= 10 ? 'This is the last turn. The run ends if the foe is still up after turn 10.' : i.turn >= 8 ? `Turn ${i.turn} of 10: the run ends at turn 10, so go for damage.` : '',
       worst, spread: this.foeSpread(i.foe).map((m) => m.name),
       // what to keep for the boss while winning this fight: PP of the move that matters most there, and hearts

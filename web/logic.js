@@ -308,6 +308,14 @@ const gainWord = (g) => (g >= 8 ? 'clear upgrade' : g >= 3 ? 'slight upgrade' : 
 
 // The fight: what to do this turn, with the move rows' screen positions so the overlay can mark them.
 const nrm = (x) => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// how many more turns the foe should take at the pace seen this fight: its HP bar at the start of each turn (run2 turn_hp)
+function paceOf(f, b) {
+  const th = (f && f.turn_hp) || {}, turn = (f && f.turn) || 0, now = b.foe_hp;
+  const first = th['1'] != null ? th['1'] : 1;
+  if (now == null || turn < 3) return null;
+  const pace = (first - now) / (turn - 1);
+  return pace > 0.005 ? now / pace : 99;
+}
 function computeFight(s, ctl, data, memo) {
   const adv = getAdvisor(data);
   const b = s.battle, res = { ok: false, why: '' };
@@ -339,9 +347,10 @@ function computeFight(s, ctl, data, memo) {
     r = adv.adviseBattle({ me, hp: HPS(b.hp && b.hpmax ? b.hp / b.hpmax : 1), foe, turn: Math.max(1, f.turn || 1),
       dyn: maxed ? 'active' : f.dynamax.ready === true ? 'available' : 'unavailable', allies: 3, humans: humans - 1,
       pp, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
-      foeStatus: f.foe_status || null, terrain: f.terrain || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null });
+      foeStatus: f.foe_status || null, terrain: f.terrain || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null, paceTurns: paceOf(f, b) });
   } catch (e) { res.why = 'Advisor error: ' + e.message; return res; }
   res.ok = true; res.headline = r.headline; res.dyn = r.dyn; res.notes = r.notes; res.maxed = maxed;
+  res.race = !!r.race; res.turnNote = r.notes.find((n) => /^Turn /.test(n)) || null;
   // with real teammates: is one of them the better Dynamaxer against this foe? (CPUs never Dynamax, so only people count)
   try {
     const team = buildTeam(s, ctl, adv), down = (f.down || []).map(nrm);

@@ -32,6 +32,7 @@ import reading as R  # noqa: E402
 import glow as G  # noqa: E402
 import exporter  # noqa: E402
 import labels as labels_mod  # noqa: E402
+import caught as caught_mod  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--bridge-dir', default=os.path.join(HERE, 'bridge') if os.path.isdir(os.path.join(HERE, 'bridge')) else os.path.join(HERE, '..', 'screen_bridge'))
@@ -399,6 +400,7 @@ class Run:
             self.save_stats()
         self.fight_no, self.fresh, self.turn, self.in_cmd = 0, True, 0, False
         self.foes, self.bosses, self.boss_rows = {}, [], []
+        self.genders = {}       # fight number -> 'f' / 'm', from the end screen's symbols (female models and shinies can differ)
         self.boss_type = None
         self.boss_unknown = False   # "Anything is fine" or a friend's lobby: the boss is a mystery until the map shows its type
         self.map_rows = None    # the lair's types, latched from the first full read (snapshot)
@@ -435,6 +437,7 @@ class Run:
         self.faint_pend = 0     # faints counted since the last storm message
         self.storm = 4          # hearts left as the storm messages tell it (3: "raging above you", 2: "even stronger", 1: "too strong")
         self.map_hearts = None  # hearts read off the map (the bridge), the last time the map was up
+        self.turn_hp = {}
         self.down = {}          # player name -> when their Pokemon fainted, until "X's Pokemon recovered from fainting!"
         self.mates_hp = [None, None, None]   # teammates' HP bars (the panels top left on the command/move menu), draft order
         self.mates_hps = [[], [], []]
@@ -531,6 +534,7 @@ class Run:
             self.next_foe = self.foe_status = None
             self.terrain = None
             self.foe_hps, self.foe_hp = [], None
+            self.turn_hp = {}
             self.results[str(self.fight_no)] = dict(state='fighting')
             self.swap = None
             self.twice = False
@@ -558,6 +562,8 @@ class Run:
 
     def turn_up(self):
         self.turn += 1
+        if getattr(self, 'foe_hp', None) is not None:
+            self.turn_hp[str(self.turn)] = round(self.foe_hp, 3)   # the foe's HP as each turn starts: the pace for the 10-turn limit
         self.turn_t = time.time()
         st = self.dyn.get('start')
         if self.dyn.get('me_active') and st is not None and self.turn - st >= 3:
@@ -712,6 +718,24 @@ class Run:
                 if hp > 0 and self.my_name:
                     self.down = {n: t for n, t in self.down.items() if n.lower() != self.my_name.lower()}
                 self.hp, self.hpmax, ch = hp, mx, True
+        return ch
+
+    def got_caught(self, names, genders):
+        """The end screen: each capsule's name and gender symbol. Match the names to this run's foes (by fight)."""
+        ch = False
+        for name, g in zip(names, genders):
+            name = (name or '').strip()
+            if len(name) < 3 or g is None:
+                continue
+            cand = {n: NAME_OF.get(i, '') for n, i in self.foes.items()}
+            hit = difflib.get_close_matches(name, [v for v in cand.values() if v], 1, 0.7)
+            if not hit:
+                continue
+            for n, v in cand.items():
+                if v == hit[0] and self.genders.get(n) != g:
+                    self.genders[n] = g
+                    event('gender', fight=n, mon=v, gender=g)
+                    ch = True
         return ch
 
     def got_foe(self, t):
@@ -1202,11 +1226,11 @@ class Run:
                           dynamax_pos=dict(x=S.DMAX_BTN[0], y=S.DMAX_BTN[1]), msg=self.msg, t=self.battle_t)
         st = dict(screen=screen, updated=v['t'], seq=self.seq, fight_no=self.fight_no, bosses=self.boss_cands(b),
                   pick=self.pick, battle=battle,
-                  fight=dict(turn=self.turn, choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
+                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
                              me_down=self.me_down(), down=sorted(self.down)),
                   route=dict(b.get('route') or dict(labels=[]), hearts=self.hearts()), map=b.get('map'), party=self.party(b),
                   encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor')) if screen == 'items' and self.items else b.get('encounter'),
-                  swap=self.swap, catch=None, sil_checks=self.sil_checks, lobby=self.lobby, results=self.results,
+                  swap=self.swap, catch=None, sil_checks=self.sil_checks, genders=self.genders, lobby=self.lobby, results=self.results,
                   phase='scientist' if screen == 'scientist' else self.phase,
                   taken=[self.chosen.get(str(f)) for f in range(3)], glow=[self.glow.get(str(f)) for f in range(3)])   # (screen was already turned into 'scientist' above: run 10 showed nothing)
         rh = (b.get('route') or {}).get('hearts')
@@ -1482,6 +1506,8 @@ class Reader2:
             elif kind == 'pick' and (not RUN.fight_no or getattr(RUN, 'draft_real', False)):
                 self.want('pick', img, (918, 150, 1884, 990), 2, edges=True, cut=2.0)
                 self.want('pickp', img, (95, 360, 900, 720), 3)
+            elif kind == 'caught':
+                self.want('caught', img, (1150, 330, 1730, 930), 2)
             elif kind == 'swap':
                 self.want('swap', img, (920, 210, 1870, 760), 1, edges=True, cut=2.0)
                 self.want('swapmsg', img, (520, 880, 1120, 1000), 2)
@@ -1641,6 +1667,12 @@ class Reader2:
             if ch and msg:
                 event('swap_msg', msg=msg)
             return ch
+        if key == 'caught':
+            caps = caught_mod.rows(img)
+            gs = [caught_mod.gender(img, *c) for c in caps]
+            t = o.rec(img, caught_mod.name_boxes(img, caps)) if caps else []
+            with RUN.lock:
+                return RUN.got_caught(t, gs)
         if key == 'lobby':
             words = [w['t'] for w in o.det.words(img, (0, 0, img.shape[1], img.shape[0]), 0.5)]
             with RUN.lock:
