@@ -570,6 +570,43 @@ class Run:
             self.off_menu_t = time.time()
             self.bump()
 
+    def panel_order(self, img):
+        """Panel -> teammate (draft order without you), from the panels' icons. On a console that is not the lobby leader the
+        panels can be in another order than the draft list (Dec 13: a friend's console put a hurt CPU's bar on Garrett). Read
+        about once a second until three reads agree, then kept while the team stays the same."""
+        pl = self.pick.get('players') or []
+        picks = self.pick.get('picks') or {}
+        mates = [picks.get(n) for n in pl[1:4]]
+        if len(mates) != 3 or not all(mates):
+            return None
+        key = tuple(mates)
+        po = self.__dict__.setdefault('po', dict(key=None, votes={}, order=None, t=0.0))
+        if po['key'] != key:
+            po.update(key=key, votes={}, order=None)
+        if po['order'] is not None or time.time() - po['t'] < 1.0:
+            return po['order']
+        po['t'] = time.time()
+        mons = {m['id']: m for m in DEX.rentals + DEX.bosses}
+        stems = []
+        for mid in mates:
+            m = mons.get(mid)
+            if not m:
+                return None
+            st = FORM_STEM.get(mid, '%04d' % m['dex'])
+            stems.append([st, st + '-f'])
+        try:
+            o = GENDERS.panel_order(img, MATE_BAR_Y, stems)
+        except Exception:
+            o = None
+        if o is None:
+            return None
+        k = tuple(o)
+        po['votes'][k] = po['votes'].get(k, 0) + 1
+        if po['votes'][k] >= 3:
+            po['order'] = list(o)
+            event('panel_order', order=po['order'], mates=list(mates), votes=po['votes'] and {str(a): b for a, b in po['votes'].items()})
+        return po['order']
+
     def turn_up(self):
         self.turn += 1
         if getattr(self, 'foe_hp', None) is not None:
@@ -653,7 +690,11 @@ class Run:
             self.battle_t = time.time()
         if kind in ('cmd_menu', 'move_menu') and time.time() - getattr(self, 'mates_t', 0) > 0.25:
             self.mates_t = time.time()
-            for i, v in enumerate(mate_bars(img)):
+            order = self.panel_order(img)
+            bars = mate_bars(img)
+            for i, v in enumerate(bars):
+                if order is not None:
+                    v = bars[order.index(i)] if i in order else None   # mate i's bar is on the panel that shows mate i's icon
                 if v is not None:
                     self.mates_hps[i] = (self.mates_hps[i] + [v])[-3:]
                     nv = sorted(self.mates_hps[i])[len(self.mates_hps[i]) // 2]
@@ -956,8 +997,9 @@ class Run:
             if not mon or bridge.norm(mon['name']) != bridge.norm(sp.replace('Galarian ', '').replace('Alolan ', '')):
                 continue
             cur = self.pick['picks'].get(hit)
-            if cur and NAME_OF.get(cur) == mon['name']:
-                continue      # same species already known (keeps the form read off its card)
+            dex_of = lambda i: next((x['dex'] for x in DEX.rentals + DEX.bosses if x['id'] == i), None)
+            if cur and (NAME_OF.get(cur) == mon['name'] or dex_of(cur) == mon['dex']):
+                continue      # same species already known (keeps the form read off its card: Dec 13, "Sean's Lycanroc" turned Midnight into Midday)
             if hit == self.my_name:
                 continue      # yours is read off the battle panel
             self.pick['picks'][hit] = mon['id']

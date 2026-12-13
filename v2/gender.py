@@ -59,6 +59,30 @@ class Genders:
         return None
 
 
+    def panel_order(self, img, ys, stems_by_mate, margin=0.08):
+        """Which teammate each top-left fight panel shows, by its small icon: a list of mate indexes per panel, or None when
+        unclear. The panels need not follow the draft order (a console that is not the lobby leader). `stems_by_mate`: for
+        each teammate the sprite stems it may look like (plain and female)."""
+        from itertools import permutations
+        cost = []
+        for y in ys:
+            c = img[y - 55:y + 8, 20:120]
+            hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV)
+            m = ((hsv[..., 1] > 40) | (hsv[..., 2] < 200)).astype(np.uint8) * 255
+            if m.mean() < 8:
+                return None
+            h = self._hist(c, m)
+            cost.append([min((cv2.compareHist(h, self._ref(st), cv2.HISTCMP_BHATTACHARYYA) for st in sts if st in self.idx), default=1.0)
+                         for sts in stems_by_mate])
+        n = len(stems_by_mate)
+        if n != len(ys) or n < 2:
+            return None
+        ranked = sorted((sum(cost[i][p[i]] for i in range(n)), p) for p in permutations(range(n)))
+        if ranked[1][0] - ranked[0][0] < margin:
+            return None
+        return list(ranked[0][1])
+
+
 def icon_box(name_box):
     """The card's model sits just above its name line."""
     x0, y0, x1, y1 = name_box

@@ -537,19 +537,25 @@ def _mask(name, t):
 def pic_events(pic):
     """Scientists and berries on the stitched picture: [(kind, x, y, score)] scaled by 2/3 like events()."""
     out = []
+    hsv = cv2.cvtColor(pic, cv2.COLOR_BGR2HSV)
     for name, (k, t) in _templates().items():
         if k != 'scientist':
             continue
         r = cv2.matchTemplate(pic, t, cv2.TM_CCOEFF_NORMED, mask=_mask(name, t))
         r = np.nan_to_num(r, nan=0, posinf=0, neginf=0); r[:, :130] = 0
-        for _ in range(6):
+        # the stitched picture is blurrier and pinker than the template: a real scientist scored .64-.68 there (run_165057,
+        # run_175058, run_100846: missed), as did floor texture. Its white lab coat tells them apart (90-120 near-white pixels
+        # in the box vs 0 on every false peak of 12 saved maps)
+        for _ in range(12):
             y, x = np.unravel_index(int(r.argmax()), r.shape); sc = float(r[y, x])
-            if sc < 0.72:
+            if sc < 0.58:
                 break
-            out.append((k, (x + t.shape[1] / 2) * 2 / 3, (y + t.shape[0] / 2) * 2 / 3, sc))
+            box = hsv[y:y + t.shape[0], x:x + t.shape[1]]
+            coat = int(((box[..., 1] < 60) & (box[..., 2] > 170)).sum())
+            if sc >= 0.72 or coat >= 50:
+                out.append((k, (x + t.shape[1] / 2) * 2 / 3, (y + t.shape[0] / 2) * 2 / 3, sc))
             r[max(0, y - 20):y + 20, max(0, x - 20):x + 20] = 0
     # berries: a small cluster with yellow, green AND blue berries in it (nothing else on the map has all three)
-    hsv = cv2.cvtColor(pic, cv2.COLOR_BGR2HSV)
     H = hsv[..., 0].astype(int); S = hsv[..., 1].astype(int); V = hsv[..., 2].astype(int)
     ok = (S > 70) & (V > 110)
     ms = [cv2.morphologyEx((ok & (H >= a) & (H < b)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8)) for a, b in ((18, 35), (35, 85), (90, 125))]
