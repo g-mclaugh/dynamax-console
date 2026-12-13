@@ -753,7 +753,8 @@ var DMX = (() => {
       const need = source === "claim" ? 8 : 6;
       const top = eligible[0];
       let verdict = !top ? "none" : top.gain >= need ? "take" : top.gain >= 3 ? "maybe" : "pass";
-      if (verdict === "take" && top && source === "claim") {
+      const urgent = top && (top.member.hp === "red" || top.member.hp === "fainted" || top.member.hp === "yellow" && (plan.hearts ?? 4) <= 2);
+      if (verdict === "take" && top && source === "claim" && !urgent) {
         const even = vc - this.value(top.cur, 1, plan, this.memberPP(top.member)) * statusFactor(top.member.status);
         if (even < 3) verdict = "maybe";
       }

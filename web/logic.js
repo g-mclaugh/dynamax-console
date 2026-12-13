@@ -425,9 +425,10 @@ function computeSwap(s, ctl, data, foes) {
   // after the legendary the run is over: nothing to swap to
   if ((s.fight_no || 0) >= 4) { res.why = 'The legendary is the last fight: nothing to swap.'; res.boss = true; return res; }
   const cand = adv.mon((foes || {})[String(s.fight_no || 0)]);
-  // everyone at full HP: HP comes back over the run (berries, revives), and each console reads only its own HP exactly, so with
-  // the bars every player's console said someone else should take it (Dec 13). PP is each Pokemon's full PP for the same reason.
-  const plan = teamPlan(s, ctl, adv), team = buildTeam(s, ctl, adv).map((m) => Object.assign({}, m, { hp: 'full' }));
+  // HP counts (a hurt Pokemon makes an even swap worth it, more so on few hearts), but only in coarse steps (full/green/yellow/red),
+  // and your own HP comes from the same party bar as everyone else's, so two players' consoles see the same team (Dec 13: each
+  // console told the other player to take it)
+  const plan = teamPlan(s, ctl, adv), team = buildTeam(s, ctl, adv);
   if (!cand) { res.why = 'Foe of this fight not known.'; return res; }
   const takenBy = s.swap && s.swap.taken_by;
   if (takenBy) {

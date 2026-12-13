@@ -424,7 +424,9 @@ export class Advisor {
     let verdict = !top ? 'none' : top.gain >= need ? 'take' : top.gain >= 3 ? 'maybe' : 'pass';
     // The run is planned as if every fight is won, so a bar that is only low because of this fight's damage is not a reason to swap
     // (berries and the next fights' healing cover it): a swap must also be better at full health.
-    if (verdict === 'take' && top && source === 'claim') {
+    // ...unless it is badly hurt with few hearts left: then the fresh Pokemon's full HP is what keeps the run alive (Garrett, Dec 13)
+    const urgent = top && (top.member.hp === 'red' || top.member.hp === 'fainted' || (top.member.hp === 'yellow' && (plan.hearts ?? 4) <= 2));
+    if (verdict === 'take' && top && source === 'claim' && !urgent) {
       const even = vc - this.value(top.cur, 1, plan, this.memberPP(top.member)) * statusFactor(top.member.status);
       if (even < 3) verdict = 'maybe';
     }
