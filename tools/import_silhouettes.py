@@ -4,6 +4,7 @@ Maintainer: merge silhouette zips that players exported from their consoles (att
 
     python tools/import_silhouettes.py path\\to\\silhouettes_20261212_141500.zip [more.zip ...]
     python tools/import_silhouettes.py --dry-run some.zip      # only show what it would add
+    python tools/import_silhouettes.py --decisions decisions.json some.zip   # only what you confirmed in tools/review_silhouettes.py
     python tools/import_silhouettes.py --check                 # how well the library names its own silhouettes (leave-one-out)
 
 Each named silhouette becomes bridge/silhouettes/<Species>/NN.png (next free number); views go to <Species>/_views/ (kept out of
@@ -35,12 +36,12 @@ def known_species():
     return out
 
 
-def merge(zips, dry):
+def merge(zips, dry, decisions=None):
     have = {exporter.sha1(os.path.join(SIL, rel)) for _, rel in exporter.library_files(SIL)}
     names = known_species()
     meta_f = os.path.join(SIL, 'types.json')
     meta = json.load(open(meta_f)) if os.path.exists(meta_f) else {}
-    added, skipped, unknown = {}, 0, set()
+    added, skipped, unknown, rejected = {}, 0, set(), 0
     for zp in zips:
         with zipfile.ZipFile(zp) as z:
             info = json.loads(z.read('info.json')) if 'info.json' in z.namelist() else {}
@@ -51,6 +52,16 @@ def merge(zips, dry):
                     continue
                 parts = n.split('/')[1:]
                 sp, view = parts[0], len(parts) == 3 and parts[1] == '_views'
+                if decisions is not None:
+                    if view:        # views follow their species: kept when one of its silhouettes was confirmed under that name
+                        if sp not in {v for v in decisions.values() if v}:
+                            continue
+                    else:
+                        want = decisions.get(os.path.basename(zp) + '/' + n)
+                        if not want:
+                            rejected += 1
+                            continue
+                        sp = want
                 if sp not in names:
                     unknown.add(sp)
                     continue
@@ -74,12 +85,14 @@ def merge(zips, dry):
                 key = sp + (' (views)' if view else '')
                 added[key] = added.get(key, 0) + 1
             for sp, labs in labels.items():
-                if sp in names:
+                if sp in names and (decisions is None or sp in {v for v in decisions.values() if v}):
                     cur = meta.setdefault(sp, [])
                     cur.extend(l for l in labs if l not in cur)
     for k in sorted(added):
         print('  + %-28s %d' % (k, added[k]))
     print('added %d, already had %d' % (sum(added.values()), skipped))
+    if decisions is not None:
+        print('left out (rejected or not reviewed): %d' % rejected)
     if unknown:
         print('skipped unknown species (typo? not a rental?): ' + ', '.join(sorted(unknown)))
     if not dry and added:
@@ -117,9 +130,10 @@ if __name__ == '__main__':
     ap.add_argument('zips', nargs='*')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--decisions', help='decisions.json from tools/review_silhouettes.py: add only what was confirmed there')
     a = ap.parse_args()
     if a.zips:
-        merge(a.zips, a.dry_run)
+        merge(a.zips, a.dry_run, json.load(open(a.decisions, encoding='utf-8')) if a.decisions else None)
     if a.check:
         check()
     if not a.zips and not a.check:

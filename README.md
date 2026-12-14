@@ -135,5 +135,13 @@ went wrong) and attach it to an issue, together with `diag\reader2_log.jsonl`.
     .venv\Scripts\python tools\import_silhouettes.py C:\path\to\silhouettes_....zip     # add --dry-run to preview
     .venv\Scripts\python tools\import_silhouettes.py --check                           # how often the library names its own silhouettes right
 
+To get a second look at the names before anything joins the library, review first, then import only what you confirmed:
+
+    .venv\Scripts\python tools\review_silhouettes.py C:\path\to\silhouettes_....zip     # opens a page: click a card to reject it, type a name to fix it
+    .venv\Scripts\python tools\import_silhouettes.py --decisions decisions.json C:\path\to\silhouettes_....zip
+
+The page shows each silhouette beside a library picture of the Pokémon the player named it, and what the library itself guesses
+(orange cards disagree and come first). "Download decisions" saves `decisions.json`; pictures you did not confirm are left out.
+
 The import skips pictures the library already has and names it does not know, merges the type labels and rewrites
 `bridge/silhouettes/manifest.json` (the list of shipped silhouettes that exports leave out). Then commit `bridge/silhouettes`.
