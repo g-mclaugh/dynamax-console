@@ -2557,6 +2557,19 @@ def start_web():
                     self._send(200, dict(ok=True, made=r, issue=ISSUE_URL))
                 except Exception as e:
                     self._send(500, {'error': str(e)})
+            elif p == '/api/diagnostics':
+                # "Save diagnostics": a zip under 10 MB (log + the newest map's frames) to send when something went wrong
+                try:
+                    r = exporter.diagnostics(BRIDGE_DIR, os.path.join(HERE, 'diag'), os.path.join(HERE, 'exports'))
+                    if os.name == 'nt':
+                        try:
+                            import subprocess
+                            subprocess.Popen(['explorer', '/select,', r['path']])
+                        except Exception:
+                            pass
+                    self._send(200, dict(ok=True, made=r))
+                except Exception as e:
+                    self._send(500, {'error': str(e)})
             elif p == '/api/control':
                 try:
                     RUN.patch(json.loads(body))

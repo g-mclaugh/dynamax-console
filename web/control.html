@@ -183,7 +183,7 @@
       <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
         <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
       </section>
-      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="expBtn" style="padding:4px 10px;font-size:13px" title="Pack the silhouettes your console learnt into a zip to share">Export new silhouettes</button> &nbsp; <a href="/pending" target="_blank">Name the silhouettes →</a></span></h3><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
+      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="expBtn" style="padding:4px 10px;font-size:13px" title="Pack the silhouettes your console learnt into a zip to share">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <a href="/pending" target="_blank">Name the silhouettes →</a></span></h3><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section>
     </div>
@@ -598,6 +598,7 @@ document.addEventListener('click', (e) => {
   else if ('r' in t.dataset) post({ row: t.dataset.r === '' ? null : +t.dataset.r });
   else if (t.id === 'newrun') { if (t.dataset.arm) { delete t.dataset.arm; t.textContent = 'New run'; post({ new_run: true }); } else { t.dataset.arm = 1; t.textContent = 'Tap again to clear'; setTimeout(() => { delete t.dataset.arm; t.textContent = 'New run'; }, 3000); } }
   else if (t.id === 'expBtn') exportSil();
+  else if (t.id === 'diagBtn') saveDiag();
   else if (t.id === 'scanBtn') { const b = $('lairBox'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; }
 });
 $('me').onchange = (e) => post({ me: e.target.value || null });
@@ -626,6 +627,12 @@ async function exportSil() {
   expCount();
 }
 
+async function saveDiag() {
+  const box = $('expNote'); box.style.display = 'block'; box.textContent = 'Packing diagnostics…';
+  const r = await (await fetch('/api/diagnostics', { method: 'POST', body: '{}' })).json();
+  if (r.error) box.textContent = 'Diagnostics failed: ' + r.error;
+  else setHTML(box, `Saved <b>exports\\${esc(r.made.name)}</b> (${r.made.mb} MB): send it as it is.`);
+}
 async function start() {
   data = await (await fetch('data.json')).json();
   for (const m of data.rentals.concat(data.bosses)) MON[m.id] = m;

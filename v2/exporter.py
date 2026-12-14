@@ -93,3 +93,41 @@ def write_manifest(sil_dir):
     with open(os.path.join(sil_dir, 'manifest.json'), 'w', encoding='utf-8') as fh:
         json.dump(dict(note='sha1 of every silhouette shipped with the repo (tools/import_silhouettes.py keeps it up to date)', sha1=hs), fh, indent=0)
     return len(hs)
+
+
+def diagnostics(bridge_dir, diag_dir, exports_dir, limit_mb=9.5):
+    """exports/diagnostics_<time>.zip, small enough for Discord (under 10 MB): the reader's log (last 6000 lines), the newest
+    lair's map frames (re-saved at lower JPEG quality, every 2nd one if still too big) with its lair.json and stitched picture,
+    and the run stats. This is what is needed to see why a map did not read or advice went wrong."""
+    import glob
+    import cv2
+    os.makedirs(exports_dir, exist_ok=True)
+    runs = sorted(glob.glob(os.path.join(bridge_dir, 'map_frames', 'run_*')), key=os.path.getmtime)[-1:]
+    log = os.path.join(diag_dir, 'reader2_log.jsonl')
+    lines = []
+    if os.path.exists(log):
+        with open(log, encoding='utf-8', errors='replace') as fh:
+            lines = fh.readlines()[-6000:]
+    path = os.path.join(exports_dir, 'diagnostics_%s.zip' % time.strftime('%Y%m%d_%H%M%S'))
+    for step, quality in ((1, 60), (2, 55), (3, 45), (4, 40)):
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('reader2_log.jsonl', ''.join(lines))
+            for f in ('lair_stats.jsonl',):
+                if os.path.exists(os.path.join(diag_dir, f)):
+                    z.write(os.path.join(diag_dir, f), f)
+            for r in runs:
+                name = os.path.basename(r)
+                for f in ('lair.json', 'lair_map.jpg'):
+                    if os.path.exists(os.path.join(r, f)):
+                        z.write(os.path.join(r, f), '%s/%s' % (name, f))
+                frames = sorted(glob.glob(os.path.join(r, '[0-9]*.jpg')))
+                for f in frames[::step]:
+                    im = cv2.imread(f)
+                    if im is None:
+                        continue
+                    ok, buf = cv2.imencode('.jpg', im, [cv2.IMWRITE_JPEG_QUALITY, quality])
+                    if ok:
+                        z.writestr('%s/%s' % (name, os.path.basename(f)), buf.tobytes())
+        if os.path.getsize(path) <= limit_mb * 1024 * 1024:
+            break
+    return dict(path=path, name=os.path.basename(path), mb=round(os.path.getsize(path) / 1048576, 1), runs=[os.path.basename(r) for r in runs])

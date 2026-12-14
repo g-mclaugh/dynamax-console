@@ -93,6 +93,11 @@ Every console learns silhouettes on its own. Sharing them makes everyone's map g
 The zip holds only the silhouette pictures your console learnt and their names: nothing else from your PC. The button only sends
 what you have not sent before. New silhouettes are checked and added to the library in the next update.
 
+## Something went wrong?
+
+Click **Save diagnostics** (beside *Export new silhouettes*). It saves `exports\diagnostics_<time>.zip`, under 10 MB so it fits
+on Discord: the console's log and the pictures of the last map it read. Send that zip with a note of what went wrong.
+
 ## Updating
 
 Download the ZIP again and unzip it over the old folder (your `.venv` and `exports` are kept; export your silhouettes first, since an update can replace learnt pictures with the same number), or
