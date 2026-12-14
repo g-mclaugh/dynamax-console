@@ -108,20 +108,6 @@ touch. The library that comes with the console lives in `bridge\silhouettes` and
 - **Used `git clone`:** double-click **`update.bat`**. It pulls the new version, keeps your `local` folder, and re-runs the install
   step if needed. If it says something went wrong, send a screenshot of the window.
 
-### If an update ever fails with "would be overwritten" (older versions only)
-
-Older versions saved learnt silhouettes inside `bridge\silhouettes`, where git could clash with them. Once, in a Command Prompt in the
-console's folder:
-
-```
-xcopy /E /I bridge\silhouettes silhouettes_backup
-git stash -u
-git pull
-xcopy /E /Y silhouettes_backup bridge\silhouettes
-```
-
-Start the console once: it moves your learnt silhouettes into `local` by itself. Afterwards delete `silhouettes_backup` and use `update.bat`.
-
 ## Something wrong?
 
 | Problem | Fix |
