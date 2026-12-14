@@ -104,7 +104,7 @@ def check():
     """Leave-one-out: name each library silhouette with the rest of the library, and count how often the best match is right."""
     import cv2
     import spots
-    lib = spots.Library(SIL)
+    lib = spots.Library(SIL, local=None)
     ok = tot = 0
     bad = []
     for sp, crops in sorted(lib.items.items()):

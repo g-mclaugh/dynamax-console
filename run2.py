@@ -54,6 +54,13 @@ A = ap.parse_args()
 BRIDGE_DIR = os.path.abspath(A.bridge_dir)
 sys.path.insert(0, BRIDGE_DIR)
 import bridge  # noqa: E402
+import spots  # noqa: E402
+SHIPPED_SIL = os.path.join(BRIDGE_DIR, 'silhouettes')    # the library the repo ships (read only)
+LOCAL_SIL = spots.LOCAL_SIL                                # what this PC learns (local/, never committed)
+try:
+    spots.migrate(SHIPPED_SIL)
+except Exception as _e:
+    print('moving learnt silhouettes:', _e)
 
 DATA = os.path.join(WEB, 'data.json')
 VERSION = '1.0'
@@ -1930,13 +1937,13 @@ def teach(n, foe, attempt=0):
             if chk['saved']:
                 # the silhouette just added to the library, for the control page (to see what it learnt)
                 sp = ''.join(ch for ch in name.strip() if ch.isalnum() or ch in " -'.").strip()
-                d = os.path.join(BRIDGE_DIR, 'silhouettes', sp)
+                d = os.path.join(LOCAL_SIL, sp)
                 pngs = sorted(x for x in os.listdir(d) if x.endswith('.png')) if os.path.isdir(d) else []
                 if pngs:
                     chk['img'], chk['lib_n'] = sp + '/' + pngs[-1], len(pngs)
                 lf = newest_lair()
                 tag = os.path.basename(os.path.dirname(lf)) if lf else None
-                for pf in glob.glob(os.path.join(BRIDGE_DIR, 'silhouettes', '_pending', '%s_%d%s_*.png' % (tag, n, 'ABCD'[k]))) if tag else []:
+                for pf in glob.glob(os.path.join(LOCAL_SIL, '_pending', '%s_%d%s_*.png' % (tag, n, 'ABCD'[k]))) if tag else []:
                     os.remove(pf)     # named by the fight itself: no need to ask
         with RUN.lock:
             RUN.chosen[str(f)] = k
@@ -1956,7 +1963,7 @@ def relabel(n, old, new):
             return
         clean = lambda nm: ''.join(ch for ch in nm.strip() if ch.isalnum() or ch in " -'.").strip()
         src_sp, dst_sp = clean(FULL_NAME[old]), clean(FULL_NAME[new])
-        root = os.path.join(BRIDGE_DIR, 'silhouettes')
+        root = LOCAL_SIL
         src = os.path.join(root, chk['img'])
         if not chk['img'].startswith(src_sp + '/') or not os.path.exists(src):
             return
@@ -2075,7 +2082,7 @@ def view_crops(img960, top, src='route'):
     if box:
         g[425:, 200:760] = med
     gp = cv2.copyMakeBorder(g, h, h, h, h, cv2.BORDER_CONSTANT, value=med)
-    d = os.path.join(BRIDGE_DIR, 'silhouettes', '_views', view_tag())
+    d = os.path.join(LOCAL_SIL, '_views', view_tag())
     for f, k, cx, cy in VIEWS['spots']:
         if src == 'route' and f < RUN.fight_no:
             continue                 # a row already fought: its clouds are gone
@@ -2122,8 +2129,8 @@ def views_named(f, k, species, tag=None):
     try:
         sp = ''.join(ch for ch in species.strip() if ch.isalnum() or ch in " -'.").strip()
         tag = tag or view_tag()
-        src = os.path.join(BRIDGE_DIR, 'silhouettes', '_views', tag)
-        dst = os.path.join(BRIDGE_DIR, 'silhouettes', sp, '_views')
+        src = os.path.join(LOCAL_SIL, '_views', tag)
+        dst = os.path.join(LOCAL_SIL, sp, '_views')
         for p in glob.glob(os.path.join(src, '%d%s_*.png' % (f + 1, 'ABCD'[k]))):
             os.makedirs(dst, exist_ok=True)
             os.replace(p, os.path.join(dst, tag + '_' + os.path.basename(p)))
@@ -2192,7 +2199,7 @@ def start_bridge():
     def fix_pending_types(got):
         """The silhouettes saved for naming carry the live label reader's type in their file name, which can be wrong
         (run_113852 2A saved as dragon, it was Fighting): rename this scroll's files to the stitched map's types."""
-        pend = os.path.join(BRIDGE_DIR, 'silhouettes', '_pending')
+        pend = os.path.join(LOCAL_SIL, '_pending')
         for _ in range(20):                  # the bridge saves them just after its read: wait for them
             time.sleep(1)
             fs = [p for p in glob.glob(os.path.join(pend, '*.png')) if time.time() - os.path.getmtime(p) < 120]
@@ -2466,10 +2473,10 @@ def start_web():
                 # "Not sure": the silhouette leaves the list (kept in silhouettes/_skipped, in case you want it back)
                 from urllib.parse import urlparse, parse_qs
                 fn = os.path.basename(parse_qs(urlparse(self.path).query).get('f', [''])[0])
-                src = os.path.join(BRIDGE_DIR, 'silhouettes', '_pending', fn)
+                src = os.path.join(LOCAL_SIL, '_pending', fn)
                 ok = False
                 if fn.endswith('.png') and os.path.isfile(src):
-                    dst = os.path.join(BRIDGE_DIR, 'silhouettes', '_skipped')
+                    dst = os.path.join(LOCAL_SIL, '_skipped')
                     os.makedirs(dst, exist_ok=True)
                     os.replace(src, os.path.join(dst, fn))
                     ok = True
@@ -2502,7 +2509,7 @@ def start_web():
                 return
             if p == '/api/export':
                 try:
-                    c = exporter.count(os.path.join(BRIDGE_DIR, 'silhouettes'), os.path.join(HERE, 'exports'))
+                    c = exporter.count(LOCAL_SIL, os.path.join(HERE, 'exports'), SHIPPED_SIL)
                 except Exception as e:
                     c = {'error': str(e)}
                 self._send(200, dict(c, issue=ISSUE_URL))
@@ -2510,9 +2517,13 @@ def start_web():
             if p == '/api/sil':
                 from urllib.parse import urlparse, parse_qs
                 rel = parse_qs(urlparse(self.path).query).get('p', [''])[0]
-                root = os.path.normpath(os.path.join(BRIDGE_DIR, 'silhouettes'))
-                f = os.path.normpath(os.path.join(root, rel))
-                if not f.startswith(root + os.sep) or not f.endswith('.png') or not os.path.isfile(f):
+                f = None
+                for root in (os.path.normpath(LOCAL_SIL), os.path.normpath(SHIPPED_SIL)):
+                    c = os.path.normpath(os.path.join(root, rel))
+                    if c.startswith(root + os.sep) and c.endswith('.png') and os.path.isfile(c):
+                        f = c
+                        break
+                if f is None:
                     self._send(404, {'error': 'not found'})
                     return
                 self._send(200, open(f, 'rb').read(), 'image/png')
@@ -2547,7 +2558,7 @@ def start_web():
             elif p == '/api/export':
                 # "Export new silhouettes": a zip in exports/ to attach to a GitHub issue (see the README)
                 try:
-                    r = exporter.export(os.path.join(BRIDGE_DIR, 'silhouettes'), os.path.join(HERE, 'exports'), VERSION)
+                    r = exporter.export(LOCAL_SIL, os.path.join(HERE, 'exports'), VERSION, SHIPPED_SIL)
                     if r and os.name == 'nt':
                         try:
                             import subprocess

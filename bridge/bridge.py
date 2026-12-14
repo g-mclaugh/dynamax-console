@@ -742,6 +742,10 @@ def main():
     mapsave = {'dir': a.map_frames, 'n': 0, 't': 0.0, 't0': 0.0, 'run': None}
     from maptrack import MapTracker
     import lairmap, spots
+    try:
+        spots.migrate()
+    except Exception as e:
+        print('moving learnt silhouettes:', e)
     lib = spots.Library(os.path.join(HERE, 'silhouettes'))
     tracker = MapTracker()
     stitch = lairmap.Stitcher()
@@ -804,7 +808,7 @@ def main():
             print('lair read error:', e)
         lair['busy'] = False
 
-    pend_dir = os.path.join(HERE, 'silhouettes', '_pending')
+    pend_dir = os.path.join(spots.LOCAL_SIL, '_pending')
 
     def save_pending(run_dir):
         """Keep every spot's silhouette from this scroll so it can be named later (the page at /pending), run or no run."""

@@ -1,5 +1,5 @@
 """
-Sharing silhouettes. The library in bridge/silhouettes/ ships with the repo, and every player's console adds to it as they play
+Sharing silhouettes. The library in bridge/silhouettes/ ships with the repo; every player's console adds what it learns to local/silhouettes/ (not committed) as they play
 (each fight saves the silhouette of the spot it was fought at under the foe's name). "Export new silhouettes" on the console packs
 every silhouette that is not in the shipped library and was not exported before into one zip in exports/, to attach to a GitHub
 issue. The maintainer merges zips with tools/import_silhouettes.py.
@@ -45,11 +45,13 @@ def _load(path, default):
         return default
 
 
-def pending(sil_dir, exports_dir):
+def pending(sil_dir, exports_dir, shipped_dir=None):
     """The silhouettes an export would send: not shipped with the repo, not exported before."""
-    shipped = set(_load(os.path.join(sil_dir, 'manifest.json'), {}).get('sha1', []))
+    shipped = set(_load(os.path.join(shipped_dir or sil_dir, 'manifest.json'), {}).get('sha1', []))
     sent = set(_load(os.path.join(exports_dir, 'exported.json'), []))
     out = []
+    if not os.path.isdir(sil_dir):
+        return out
     for sp, rel in library_files(sil_dir):
         h = sha1(os.path.join(sil_dir, rel))
         if h not in shipped and h not in sent:
@@ -57,16 +59,16 @@ def pending(sil_dir, exports_dir):
     return out
 
 
-def count(sil_dir, exports_dir):
-    new = pending(sil_dir, exports_dir)
+def count(sil_dir, exports_dir, shipped_dir=None):
+    new = pending(sil_dir, exports_dir, shipped_dir)
     named = [x for x in new if '/_views/' not in x[1]]
     return dict(silhouettes=len(named), views=len(new) - len(named), species=len({x[0] for x in new}))
 
 
-def export(sil_dir, exports_dir, version=''):
+def export(sil_dir, exports_dir, version='', shipped_dir=None):
     """Write exports/silhouettes_<time>.zip with every pending silhouette (and the species' type labels). Returns its path and
     the counts, or None when there is nothing new."""
-    new = pending(sil_dir, exports_dir)
+    new = pending(sil_dir, exports_dir, shipped_dir)
     if not new:
         return None
     os.makedirs(exports_dir, exist_ok=True)
@@ -75,7 +77,7 @@ def export(sil_dir, exports_dir, version=''):
     meta = _load(os.path.join(sil_dir, 'types.json'), {})
     species = sorted({sp for sp, _, _ in new})
     info = dict(made=time.strftime('%Y-%m-%d %H:%M'), console=version, python=platform.python_version(),
-                counts=count(sil_dir, exports_dir), species=species)
+                counts=count(sil_dir, exports_dir, shipped_dir), species=species)
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for sp, rel, _ in new:
             z.write(os.path.join(sil_dir, rel), 'silhouettes/' + rel)

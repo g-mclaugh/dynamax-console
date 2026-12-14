@@ -13,3 +13,4 @@ bridge/silhouettes/_skipped/
 bridge/silhouettes/_views/
 bridge/silhouettes/*/_views/
 node_modules/
+local/

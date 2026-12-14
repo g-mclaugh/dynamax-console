@@ -4,8 +4,10 @@ The game draws the same dark silhouette in the pink fog for a given Pokemon, so 
 its crop is kept and later spots are compared against it. A crop is the "dark and saturated" signal (saturation - brightness) around
 the spot, averaged over every frame of the scroll that shows the spot, then z-scored.
 """
+import hashlib
 import json
 import os
+import shutil
 
 import cv2
 import numpy as np
@@ -17,6 +19,98 @@ CORE = 100          # the part of a library crop that is slid over a new crop
 def _signal(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(np.float32)
     return cv2.GaussianBlur(hsv[..., 1] - hsv[..., 2], (5, 5), 0)
+
+
+# What the console learns while you play goes to local/silhouettes (never committed: .gitignore), NOT into bridge/silhouettes, which
+# is the library the repo ships. Keeping them apart means an update (git pull or a new ZIP) can never clash with your own files.
+LOCAL_SIL = os.path.abspath(os.environ.get('DYNAMAX_LOCAL') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'local', 'silhouettes'))
+_DEFAULT = object()
+
+
+def _sha1(path):
+    with open(path, 'rb') as fh:
+        return hashlib.sha1(fh.read()).hexdigest()
+
+
+def _merge_meta(a, b):
+    for sp, labs in (b or {}).items():
+        cur = a.setdefault(sp, [])
+        cur.extend(l for l in labs if l not in cur)
+    return a
+
+
+def _load_json(path, default):
+    try:
+        with open(path, encoding='utf-8') as fh:
+            return json.load(fh)
+    except Exception:
+        return default
+
+
+def _next_free(d, ext='.png'):
+    k = len([f for f in os.listdir(d) if f.endswith(ext)]) + 1 if os.path.isdir(d) else 1
+    while os.path.exists(os.path.join(d, '%02d%s' % (k, ext))):
+        k += 1
+    return k
+
+
+def migrate(shipped=None, local=None):
+    """Older versions saved what you learnt inside bridge/silhouettes (tracked by git), which made updates fail with "would be
+    overwritten". Move anything there that the repo did not ship (not in manifest.json) to local/silhouettes. Safe to run every
+    start. Returns the number of files moved."""
+    shipped = shipped or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'silhouettes')
+    local = local or LOCAL_SIL
+    if not os.path.isdir(shipped):
+        return 0
+    man = _load_json(os.path.join(shipped, 'manifest.json'), None)
+    if man is None:
+        return 0                      # no manifest: cannot tell shipped from learnt, touch nothing
+    have = set(man.get('sha1', []))
+    moved = 0
+    for sp in sorted(os.listdir(shipped)):
+        d = os.path.join(shipped, sp)
+        if not os.path.isdir(d):
+            continue
+        if sp.startswith('_'):                          # _pending, _skipped, _views: only ever player data
+            dst = os.path.join(local, sp)
+            for root, _, files in os.walk(d):
+                for f in files:
+                    out = os.path.join(dst, os.path.relpath(root, d))
+                    os.makedirs(out, exist_ok=True)
+                    t = os.path.join(out, f)
+                    if os.path.exists(t):
+                        continue
+                    shutil.move(os.path.join(root, f), t)
+                    moved += 1
+            shutil.rmtree(d, ignore_errors=True)
+            continue
+        for sub_dir, views in ((d, False), (os.path.join(d, '_views'), True)):
+            if not os.path.isdir(sub_dir):
+                continue
+            for f in sorted(os.listdir(sub_dir)):
+                p = os.path.join(sub_dir, f)
+                if not f.endswith('.png') or not os.path.isfile(p) or _sha1(p) in have:
+                    continue
+                dd = os.path.join(local, sp, '_views') if views else os.path.join(local, sp)
+                os.makedirs(dd, exist_ok=True)
+                t = os.path.join(dd, f) if views else os.path.join(dd, '%02d.png' % _next_free(dd))
+                if views and os.path.exists(t):
+                    continue
+                shutil.move(p, t)
+                moved += 1
+        for x in (os.path.join(d, '_views'), d):
+            try:
+                os.rmdir(x)                              # only if now empty
+            except OSError:
+                pass
+    # type labels you added: keep them in local; the shipped file goes back to what the repo has (git checkout in update.bat)
+    sm = _load_json(os.path.join(shipped, 'types.json'), {})
+    if sm:
+        lm = _merge_meta(_load_json(os.path.join(local, 'types.json'), {}), sm)
+        os.makedirs(local, exist_ok=True)
+        with open(os.path.join(local, 'types.json'), 'w', encoding='utf-8') as fh:
+            json.dump(lm, fh)
+    return moved
 
 
 def crops(kept, mn, centers):
@@ -57,8 +151,9 @@ def _from_png(p):
 
 
 class Library:
-    def __init__(self, folder):
-        self.dir = folder
+    def __init__(self, folder, local=_DEFAULT):
+        self.dir = folder                                # shipped with the repo: read only
+        self.local = LOCAL_SIL if local is _DEFAULT else local     # what this PC learnt (None: shipped only, for maintainer tools)
         self.items = {}      # species -> [crop]
         self.meta = {}       # species -> [type labels the spot had when it was named]
         f = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'species_types.json')
@@ -67,33 +162,39 @@ class Library:
 
     def load(self):
         self.items = {}
-        if not os.path.isdir(self.dir):
-            return
-        mf = os.path.join(self.dir, 'types.json')
-        self.meta = json.load(open(mf)) if os.path.exists(mf) else {}
-        for sp in sorted(os.listdir(self.dir)):
-            d = os.path.join(self.dir, sp)
-            if os.path.isdir(d) and not sp.startswith('_'):
-                for f in sorted(os.listdir(d)):
-                    if f.endswith('.png'):
-                        p = cv2.imread(os.path.join(d, f), cv2.IMREAD_GRAYSCALE)
-                        if p is not None and p.shape == (SIZE, SIZE):
-                            self.items.setdefault(sp, []).append(_from_png(p))
+        self.meta = {}
+        have = set(_load_json(os.path.join(self.dir, 'manifest.json'), {}).get('sha1', [])) if self.local else set()
+        for root, skip in ((self.dir, False), (self.local, True)):
+            if not root or not os.path.isdir(root):
+                continue
+            _merge_meta(self.meta, _load_json(os.path.join(root, 'types.json'), {}))
+            for sp in sorted(os.listdir(root)):
+                d = os.path.join(root, sp)
+                if os.path.isdir(d) and not sp.startswith('_'):
+                    for f in sorted(os.listdir(d)):
+                        if f.endswith('.png'):
+                            if skip and _sha1(os.path.join(d, f)) in have:
+                                continue                  # the repo ships this one by now
+                            p = cv2.imread(os.path.join(d, f), cv2.IMREAD_GRAYSCALE)
+                            if p is not None and p.shape == (SIZE, SIZE):
+                                self.items.setdefault(sp, []).append(_from_png(p))
 
     def add(self, species, crop, label=None):
         species = ''.join(ch for ch in species.strip() if ch.isalnum() or ch in " -'.").strip()
-        if not species:
+        if not species or not self.local:
             return False
-        d = os.path.join(self.dir, species)
+        d = os.path.join(self.local, species)
         os.makedirs(d, exist_ok=True)
-        n = len([f for f in os.listdir(d) if f.endswith('.png')]) + 1
-        cv2.imwrite(os.path.join(d, '%02d.png' % n), _to_png(crop))
+        cv2.imwrite(os.path.join(d, '%02d.png' % _next_free(d)), _to_png(crop))
         self.items.setdefault(species, []).append(crop)
         if label:
             labs = self.meta.setdefault(species, [])
             if label.lower() not in labs:
                 labs.append(label.lower())
-            json.dump(self.meta, open(os.path.join(self.dir, 'types.json'), 'w'))
+            mf = os.path.join(self.local, 'types.json')
+            mine = _merge_meta(_load_json(mf, {}), {species: [label.lower()]})
+            with open(mf, 'w', encoding='utf-8') as fh:
+                json.dump(mine, fh)
         return True
 
     def has_type(self, species, label):

@@ -100,8 +100,27 @@ on Discord: the console's log and the pictures of the last map it read. Send tha
 
 ## Updating
 
-Download the ZIP again and unzip it over the old folder (your `.venv` and `exports` are kept; export your silhouettes first, since an update can replace learnt pictures with the same number), or
-`git pull`. Run `setup.bat` again if `requirements.txt` changed.
+Everything your console learns while you play (silhouettes and their type labels) is kept in the **`local`** folder, which updates never
+touch. The library that comes with the console lives in `bridge\silhouettes` and is only ever replaced by updates.
+
+- **Downloaded the ZIP:** download the new ZIP, unzip it into a *new* folder, copy your old **`local`** and **`exports`** folders into it,
+  then run `setup.bat` there. (Unzipping over the old folder also works now: `local` is not in the ZIP.)
+- **Used `git clone`:** double-click **`update.bat`**. It pulls the new version, keeps your `local` folder, and re-runs the install
+  step if needed. If it says something went wrong, send a screenshot of the window.
+
+### If an update ever fails with "would be overwritten" (older versions only)
+
+Older versions saved learnt silhouettes inside `bridge\silhouettes`, where git could clash with them. Once, in a Command Prompt in the
+console's folder:
+
+```
+xcopy /E /I bridge\silhouettes silhouettes_backup
+git stash -u
+git pull
+xcopy /E /Y silhouettes_backup bridge\silhouettes
+```
+
+Start the console once: it moves your learnt silhouettes into `local` by itself. Afterwards delete `silhouettes_backup` and use `update.bat`.
 
 ## Something wrong?
 
