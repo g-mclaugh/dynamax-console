@@ -179,14 +179,24 @@ class Library:
                             if p is not None and p.shape == (SIZE, SIZE):
                                 self.items.setdefault(sp, []).append(_from_png(p))
 
+    def _near_duplicate(self, species, crop, cut=0.97):
+        """The same spot seen again looks (nearly) the same: a picture this species already has adds nothing but matching time."""
+        a = (crop - crop.mean()) / (crop.std() + 1e-6)
+        for t in self.items.get(species, []):
+            b = (t - t.mean()) / (t.std() + 1e-6)
+            if float((a * b).mean()) >= cut:
+                return True
+        return False
+
     def add(self, species, crop, label=None):
         species = ''.join(ch for ch in species.strip() if ch.isalnum() or ch in " -'.").strip()
         if not species or not self.local:
             return False
         d = os.path.join(self.local, species)
         os.makedirs(d, exist_ok=True)
-        cv2.imwrite(os.path.join(d, '%02d.png' % _next_free(d)), _to_png(crop))
-        self.items.setdefault(species, []).append(crop)
+        if not self._near_duplicate(species, crop):
+            cv2.imwrite(os.path.join(d, '%02d.png' % _next_free(d)), _to_png(crop))
+            self.items.setdefault(species, []).append(crop)
         if label:
             labs = self.meta.setdefault(species, [])
             if label.lower() not in labs:
@@ -201,11 +211,12 @@ class Library:
         """Can this species stand at a spot labelled `label`? Known from the type table, else from the labels it was named at; unknown = yes."""
         if not label:
             return True
-        t = self.types.get(species.lower())
+        t = self.types.get(species.lower()) or self.types.get(species.lower().replace('.', '').replace(' ', '-'))
         if t:
             return label.lower() in t
-        m = self.meta.get(species)
-        return label.lower() in m if m else True
+        # a form the table does not list (Alolan Raichu, Galarian Mr. Mime): the labels it was named at would hide it at its
+        # other type (named once at an Electric spot, it would vanish from Psychic ones), so do not filter it
+        return True
 
     def scores(self, crop):
         """[(species, score)] for every species in the library, best first: the best normalised correlation of a library crop's core
