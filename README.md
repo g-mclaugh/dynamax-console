@@ -82,6 +82,34 @@ To stop, close the black window (or press Ctrl+C in it).
 - **Silhouettes**: each fight teaches the console what the Pokémon at that spot looks like on the map, so its guesses improve as you
   play. **Name the silhouettes** opens a page to name the ones it could not work out.
 
+## Silhouette progress
+
+The console learns what each Pokémon looks like on the map. These are the ones it has (the console's **Silhouettes progress** panel shows the same, including what your own PC has learnt):
+
+<!-- silhouette-progress:start -->
+**140 of 226 Pokémon have at least one silhouette (62%)**, 259 pictures in all. Without one the console can only guess that Pokémon from its type.
+
+| Pictures | Pokémon | |
+|---|---|---|
+| none | 86 | needed most |
+| 1-2 | 107 | one more would help |
+| 3-5 | 32 | fine |
+| 6+ | 1 | plenty |
+
+<details><summary>Missing (86)</summary>
+
+Alcremie, Alolan Dugtrio, Alolan Marowak, Alolan Raichu, Altaria, Armaldo, Azumarill, Barraskewda, Bellossom, Boldore, Boltund, Bouffalant, Carkol, Charmeleon, Cherrim, Cinccino, Claydol, Clefairy, Coalossal, Comfey, Crawdaunt, Dragonair, Drifblim, Dunsparce, Dusclops, Electabuzz, Falinks, Flareon, Fraxure, Frosmoth, Galarian Linoone, Galvantula, Garbodor, Grapploct, Grimmsnarl, Heatmor, Jolteon, Jynx, Kadabra, Kingler, Klefki, Krookodile, Lairon, Lampent, Lanturn, Lickitung, Lilligant, Linoone, Luxray, Lycanroc, Manectric, Midnight Lycanroc, Mr. Mime, Mudsdale, Munchlax, Musharna, Noctowl, Obstagoon, Orbeetle, Palossand, Palpitoad, Passimian, Persian, Pincurchin, Polteageist, Porygon, Pyukumuku, Ribombee, Rotom, Salazzle, Sandaconda, Seismitoad, Shiinotic, Sigilyph, Sudowoodo, Swoobat, Talonflame, Togedemaru, Torkoal, Vaporeon, Vikavolt, Vileplume, Wailmer, Weezing, Whimsicott, Wigglytuff
+
+</details>
+
+<details><summary>Only 1-2 pictures (107)</summary>
+
+Alolan Sandslash (1), Audino (1), Aurorus (1), Barbaracle (1), Basculin (1), Beheeyem (1), Bewear (1), Blaziken (1), Bronzong (1), Butterfree (1), Centiskorch (1), Chansey (1), Cofagrigus (1), Copperajah (1), Cramorant (1), Crustle (1), Cryogonal (1), Ditto (1), Doublade (1), Drapion (1), Drednaw (1), Druddigon (1), Dugtrio (1), Duraludon (1), Durant (1), East Sea Gastrodon (1), Eldegoss (1), Escavalier (1), Galarian Stunfisk (1), Gloom (1), Gourgeist (1), Greedent (1), Haunter (1), Heliolisk (1), Hitmonchan (1), Hitmontop (1), Indeedee (1), Jellicent (1), Klang (1), Klinklang (1), Liepard (1), Lopunny (1), Lurantis (1), Machoke (1), Mantine (1), Marowak (1), Metang (1), Miltank (1), Octillery (1), Perrserker (1), Politoed (1), Poliwrath (1), Quagsire (1), Qwilfish (1), Relicanth (1), Seaking (1), Skuntank (1), Starmie (1), Stoutland (1), Swampert (1), Tangela (1), Tauros (1), Tentacruel (1), Togetic (1), Trevenant (1), Tsareena (1), Tyrantrum (1), Vanillish (1), Wartortle (1), Whiscash (1), Xatu (1), Accelgor (2), Alolan Persian (2), Amoonguss (2), Beartic (2), Charjabug (2), Combusken (2), Cradily (2), Dedenne (2), Diggersby (2), Drakloak (2), Exeggutor (2), Exploud (2), Flygon (2), Galarian Weezing (2), Glalie (2), Golurk (2), Grovyle (2), Gurdurr (2), Hatterene (2), Hitmonlee (2), Magneton (2), Malamar (2), Mimikyu (2), Nidoking (2), Nidoqueen (2), Ninjask (2), Piloswine (2), Rhydon (2), Roselia (2), Scolipede (2), Scyther (2), Sharpedo (2), Skarmory (2), Sneasel (2), Toxtricity (2), Unfezant (2)
+
+</details>
+
+<!-- silhouette-progress:end -->
+
 ## Share your silhouettes (please!)
 
 Every console learns silhouettes on its own. Sharing them makes everyone's map guesses better:
@@ -149,4 +177,4 @@ The page shows each silhouette beside a library picture of the Pokémon the play
 (orange cards disagree and come first). "Download decisions" saves `decisions.json`; pictures you did not confirm are left out.
 
 The import skips pictures the library already has and names it does not know, merges the type labels and rewrites
-`bridge/silhouettes/manifest.json` (the list of shipped silhouettes that exports leave out). Then commit `bridge/silhouettes`.
+`bridge/silhouettes/manifest.json` (the list of shipped silhouettes that exports leave out). Then refresh the progress table (`.venv\Scripts\python tools\silhouette_progress.py`) and commit `bridge/silhouettes` with `README.md`.

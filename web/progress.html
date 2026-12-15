@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Silhouette progress</title>
+<style>
+body{font:15px system-ui,sans-serif;background:#16161c;color:#eee;margin:0;padding:20px;max-width:980px;margin:auto}
+h1{font-size:22px;margin:0 0 4px}.dim{color:#9a9aa8}.tiles{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.tile{background:#23232c;border:2px solid #33333f;border-radius:10px;padding:10px 16px;cursor:pointer;min-width:110px}
+.tile.on{border-color:#6ea8fe}.tile b{font-size:26px;display:block}
+.none b{color:#e5604f}.few b{color:#e8a33d}.some b{color:#8fd0a0}.plenty b{color:#5fd38d}
+.bar{height:14px;background:#23232c;border-radius:7px;overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;background:#5fd38d}
+input{background:#23232c;color:#eee;border:1px solid #444;border-radius:6px;padding:6px 10px;font-size:15px;width:240px}
+.row{display:flex;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid #26262f}.row .nm{width:200px}.row .ty{width:150px;color:#9a9aa8;font-size:13px}
+.row .n{width:30px;text-align:right;font-weight:700}.row .b{flex:1;height:8px;background:#23232c;border-radius:4px;overflow:hidden;max-width:300px}.row .b i{display:block;height:100%}
+.row .l{color:#9a9aa8;font-size:13px}
+</style>
+<h1>Silhouette progress</h1><div class="dim" id="sub">loading...</div>
+<div class="bar"><i id="fill" style="width:0"></i></div>
+<div class="tiles" id="tiles"></div>
+<input id="q" placeholder="Search a Pokémon or type"> <span class="dim" id="cnt"></span>
+<div id="list"></div>
+<script>
+const TIERS=[['none','None','0'],['few','Few','1-2'],['some','Some','3-5'],['plenty','Plenty','6+']];
+const COL={none:'#e5604f',few:'#e8a33d',some:'#8fd0a0',plenty:'#5fd38d'};
+let D=null,sel='all';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function draw(){
+  const s=D.summary,q=$q.value.trim().toLowerCase();
+  $sub.textContent=`${s.covered} of ${s.total} Pokémon have a silhouette, ${s.pictures} pictures in all (the library plus what this PC has learnt).`;
+  $fill.style.width=(100*s.covered/s.total)+'%';
+  $tiles.innerHTML=`<div class="tile ${sel==='all'?'on':''}" data-t="all"><b>${s.total}</b>all</div>`+
+    TIERS.map(([k,l,r])=>`<div class="tile ${k} ${sel===k?'on':''}" data-t="${k}"><b>${s[k]}</b>${l} (${r})</div>`).join('');
+  const rows=D.rows.filter(r=>(sel==='all'||r.tier===sel)&&(!q||r.name.toLowerCase().includes(q)||r.types.join(' ').includes(q)));
+  $cnt.textContent=rows.length+' shown';
+  const mx=Math.max(6,...D.rows.map(r=>r.n));
+  $list.innerHTML=rows.map(r=>`<div class="row"><span class="nm">${esc(r.name)}</span><span class="ty">${esc(r.types.join(' / '))}</span><span class="n">${r.n}</span>`+
+    `<span class="b"><i style="width:${100*r.n/mx}%;background:${COL[r.tier]}"></i></span><span class="l">${r.local?`${r.local} learnt on this PC`:''}</span></div>`).join('');
+}
+const $=id=>document.getElementById(id);const $q=$('q'),$sub=$('sub'),$fill=$('fill'),$tiles=$('tiles'),$cnt=$('cnt'),$list=$('list');
+$tiles.onclick=e=>{const t=e.target.closest('.tile');if(t){sel=t.dataset.t;draw()}};$q.oninput=draw;
+fetch('/api/progress').then(r=>r.json()).then(d=>{if(d.error)throw d.error;D=d;draw()}).catch(e=>{$sub.textContent='Could not load: '+e});
+</script>

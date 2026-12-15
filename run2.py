@@ -31,6 +31,7 @@ import screens as S  # noqa: E402
 import reading as R  # noqa: E402
 import glow as G  # noqa: E402
 import exporter  # noqa: E402
+import progress as progress_mod  # noqa: E402
 import labels as labels_mod  # noqa: E402
 import caught as caught_mod  # noqa: E402
 import gender as gender_mod  # noqa: E402
@@ -2513,6 +2514,13 @@ def start_web():
                 except Exception as e:
                     c = {'error': str(e)}
                 self._send(200, dict(c, issue=ISSUE_URL))
+                return
+            if p == '/api/progress':
+                try:
+                    dirs = [SHIPPED_SIL] + ([LOCAL_SIL] if os.path.normpath(LOCAL_SIL) != os.path.normpath(SHIPPED_SIL) else [])
+                    self._send(200, progress_mod.progress(os.path.join(HERE, 'web', 'data.json'), *dirs))
+                except Exception as e:
+                    self._send(500, {'error': str(e)})
                 return
             if p == '/api/sil':
                 from urllib.parse import urlparse, parse_qs
