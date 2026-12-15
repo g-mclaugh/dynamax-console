@@ -710,7 +710,8 @@ var DMX = (() => {
       }
       let bossPP = pp ?? null;
       if (pp && !plan.legendNext) for (let k = 0; k < Math.max(1, plan.fightsLeft ?? 1); k++) bossPP = this.spendFight(me, bossPP);
-      const raw = w.boss * this.bossScore(me, plan.boss, c, bossPP) + w.next * next + w.gen * this.generic(me, c);
+      const bl = plan.bossAlt && plan.bossAlt.length > 1 ? plan.bossAlt : [plan.boss];
+      const raw = w.boss * mean(bl.map((b) => this.bossScore(me, b, c, bossPP))) + w.next * next + w.gen * this.generic(me, c);
       return raw * hpFactor(hp, plan.hearts);
     }
     /** Rank the Pokémon on offer at the start of the run. */
@@ -724,8 +725,14 @@ var DMX = (() => {
     }
     /** Short reasons for a Pokémon's standing against the plan. */
     explain(me, plan) {
-      me = this.tf(me, plan.boss);
       const c = { allies: plan.allies, humans: plan.humans };
+      if (plan.bossAlt && plan.bossAlt.length > 1) {
+        const pct2 = Math.round(this.ahead(me, c) * 100);
+        const n = plan.bossAlt.length;
+        const good = plan.bossAlt.filter((b) => this.bossScore(me, b, c) >= 50).length;
+        return [`above average against ${good} of the ${n} possible bosses`, pct2 >= 55 ? `good against about ${pct2}% of the den's other foes` : `good against only about ${pct2}% of the den's other foes`];
+      }
+      me = this.tf(me, plan.boss);
       const r = [];
       const boss = plan.boss;
       let best = null;
@@ -782,7 +789,7 @@ var DMX = (() => {
     pv = /* @__PURE__ */ new Map();
     /** Every rental's worth (full HP and PP) for what is still to come, best first. Cached per plan. */
     poolValues(plan) {
-      const key = `${plan.boss.id}|${plan.next?.mon ?? ""}|${plan.next?.type ?? ""}|${plan.legendNext ? 1 : 0}|${plan.allies}|${plan.humans}`;
+      const key = `${(plan.bossAlt && plan.bossAlt.length > 1 ? plan.bossAlt : [plan.boss]).map((b) => b.id).join("+")}|${plan.next?.mon ?? ""}|${plan.next?.type ?? ""}|${plan.legendNext ? 1 : 0}|${plan.allies}|${plan.humans}`;
       let got = this.pv.get(key);
       if (!got) {
         got = this.pool.map((m) => ({ id: m.id, v: this.value(m, 1, { ...plan, hearts: void 0 }) })).sort((a, b) => b.v - a.v);
@@ -804,7 +811,7 @@ var DMX = (() => {
         const better = pool.filter((p) => p.v > cv).length / pool.length;
         const why = [];
         if (m.hp === "red" || m.hp === "yellow" || m.hp === "fainted") why.push("their Pok\xE9mon is hurt and a trade comes at full HP");
-        const ppw = this.ppWarning(cur, pp, plan.boss);
+        const ppw = plan.bossAlt && plan.bossAlt.length > 1 ? null : this.ppWarning(cur, pp, plan.boss);
         if (ppw) why.push(ppw);
         if (better < 0.35) why.push(`${displayName(cur)} is already better than most rentals`);
         return { member: m, cur, curValue: cv, better, gain: ev - cv, why };
@@ -836,12 +843,13 @@ var DMX = (() => {
       if (hp === "fainted") w.push("their Pok\xE9mon has fainted");
       else if (hp === "red") w.push("their Pok\xE9mon is nearly out of HP");
       else if (hp === "yellow") w.push("their Pok\xE9mon is hurt");
-      const ppw = pp && pp.length ? this.ppWarning(cur, pp, plan.boss) : null;
+      const ppw = pp && pp.length && !(plan.bossAlt && plan.bossAlt.length > 1) ? this.ppWarning(cur, pp, plan.boss) : null;
       if (ppw) w.push(ppw + " (a new Pok\xE9mon comes with full PP)");
-      const boss = plan.boss;
-      const a = this.matchup(cand, boss), b = this.matchup(cur, boss);
-      if (a - b >= 8) w.push(`${displayName(cand)} matches up better against ${boss.name}`);
-      else if (b - a >= 8) w.push(`${displayName(cur)} matches up better against ${boss.name}`);
+      const bl = plan.bossAlt && plan.bossAlt.length > 1 ? plan.bossAlt : [plan.boss];
+      const a = mean(bl.map((x) => this.matchup(cand, x))), b = mean(bl.map((x) => this.matchup(cur, x)));
+      const bn = bl.length > 1 ? "the possible bosses overall" : plan.boss.name;
+      if (a - b >= 8) w.push(`${displayName(cand)} matches up better against ${bn}`);
+      else if (b - a >= 8) w.push(`${displayName(cur)} matches up better against ${bn}`);
       const nm = this.mon(plan.next?.mon);
       if (nm && !plan.legendNext) {
         const x = this.matchup(cand, nm), y = this.matchup(cur, nm);

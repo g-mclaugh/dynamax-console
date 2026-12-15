@@ -400,7 +400,8 @@ function teamPlan(s, ctl, adv) {
   if (!boss) return null;
   const n = s.fight_no || 0;
   const next = n < 3 ? nextOnRoute(n) : null;
-  return { boss, allies: 3, humans: humansOf(s, ctl) - 1, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), fightsLeft: Math.max(0, 3 - n), legendNext: n >= 3, next: next || undefined };
+  const alt = (s.bosses || []).length > 1 ? s.bosses.map((b) => adv.mon(b)).filter(Boolean) : null;   // type known, species not: judge against every candidate
+  return { boss, bossAlt: alt || undefined, allies: 3, humans: humansOf(s, ctl) - 1, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), fightsLeft: Math.max(0, 3 - n), legendNext: n >= 3, next: next || undefined };
 }
 
 // Backpacker: which of the offered items helps your Pokémon most.
