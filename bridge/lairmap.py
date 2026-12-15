@@ -656,6 +656,9 @@ def read(st, lib=None):
     if pic is None:
         return dict(ok=False, why='too few frames')
     evs = events(st.seen, st.mn)
+    # a live backpacker hit on bare rock or a HUD speck (run_210126, 221726, 180958, 184834: 4 of 69) does not look like a
+    # backpacker in the picture (.37-.5; real ones .6-.9, the .6 one sits on a seam)
+    evs = [e for e in evs if e[0] != 'backpacker' or _bp_score(pic, e[1], e[2]) >= 0.55]
     # sprites the moving frames missed (near the boss the light is different and the camera passes quickly): searched once more
     # on the whole picture, the scientist by its own pixels only, berries by their colours (run_113852: both missed)
     for e in pic_events(pic):
@@ -718,8 +721,38 @@ def _mask(name, t):
     return _MASK[name]
 
 
+_PBP = []
+
+
+def _pic_backpacker():
+    if not _PBP:
+        t = cv2.imread(os.path.join(HERE, 'templates', 'pic-backpacker.png'))
+        if t is None:
+            _PBP.append(None)
+        else:
+            b = np.concatenate([t[0], t[-1], t[:, 0], t[:, -1]]).astype(int)
+            m = cv2.dilate((np.abs(t.astype(int) - np.median(b, 0)).sum(2) > 60).astype(np.uint8), np.ones((3, 3), np.uint8))
+            _PBP.append((t, cv2.merge([m, m, m]) * 255))
+    return _PBP[0]
+
+
+def _bp_score(pic, x, y):
+    """How much the picture around (x, y) (scaled 2/3) looks like a backpacker, 0..1; 1 when there is no template to ask."""
+    bt = _pic_backpacker()
+    if bt is None:
+        return 1.0
+    t, m = bt
+    x0, y0 = int(x * 1.5 - t.shape[1] / 2) - 10, int(y * 1.5 - t.shape[0] / 2) - 10
+    x0, y0 = max(0, x0), max(0, y0)
+    sub = pic[y0:y0 + t.shape[0] + 20, x0:x0 + t.shape[1] + 20]
+    if sub.shape[0] < t.shape[0] or sub.shape[1] < t.shape[1]:
+        return 1.0
+    r = np.nan_to_num(cv2.matchTemplate(sub, t, cv2.TM_CCOEFF_NORMED, mask=m), nan=0, posinf=0, neginf=0)
+    return float(r.max())
+
+
 def pic_events(pic):
-    """Scientists and berries on the stitched picture: [(kind, x, y, score)] scaled by 2/3 like events()."""
+    """Scientists, backpackers and berries on the stitched picture: [(kind, x, y, score)] scaled by 2/3 like events()."""
     out = []
     hsv = cv2.cvtColor(pic, cv2.COLOR_BGR2HSV)
     for name, (k, t) in _templates().items():
@@ -739,6 +772,20 @@ def pic_events(pic):
             if sc >= 0.72 or coat >= 50:
                 out.append((k, (x + t.shape[1] / 2) * 2 / 3, (y + t.shape[0] / 2) * 2 / 3, sc))
             r[max(0, y - 20):y + 20, max(0, x - 20):x + 20] = 0
+    # backpackers: the 960x540 frame templates fail on the picture (a different size and blur, noise scores up to .72), so one
+    # template cut from 69 backpackers of saved pictures (median, masked) is used. Real ones score .68-.9, floor never over .56 on
+    # 41 maps, except three backpackers standing just below the boss that the live frames missed (.77-.79: run_121837, 170915, 211656)
+    bt = _pic_backpacker()
+    if bt is not None:
+        t, m = bt
+        r = cv2.matchTemplate(pic, t, cv2.TM_CCOEFF_NORMED, mask=m)
+        r = np.nan_to_num(r, nan=0, posinf=0, neginf=0); r[:, :130] = 0
+        for _ in range(6):
+            y, x = np.unravel_index(int(r.argmax()), r.shape); sc = float(r[y, x])
+            if sc < 0.66:
+                break
+            out.append(('backpacker', (x + t.shape[1] / 2) * 2 / 3, (y + t.shape[0] / 2) * 2 / 3, sc))
+            r[max(0, y - 25):y + 25, max(0, x - 25):x + 25] = 0
     # berries: a small cluster with yellow, green AND blue berries in it (nothing else on the map has all three)
     H = hsv[..., 0].astype(int); S = hsv[..., 1].astype(int); V = hsv[..., 2].astype(int)
     ok = (S > 70) & (V > 110)
