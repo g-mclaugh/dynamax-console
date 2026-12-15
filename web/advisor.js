@@ -849,7 +849,7 @@ var DMX = (() => {
       const a = mean(bl.map((x) => this.matchup(cand, x))), b = mean(bl.map((x) => this.matchup(cur, x)));
       const bn = bl.length > 1 ? "the possible bosses overall" : plan.boss.name;
       if (a - b >= 8) w.push(`${displayName(cand)} matches up better against ${bn}`);
-      else if (b - a >= 8) w.push(`${displayName(cur)} matches up better against ${bn}`);
+      else if (b - a >= 8) w.push(`${displayName(cur)} is the stronger pick against ${bn} at full health, so this swap is only for the fresh HP`);
       const nm = this.mon(plan.next?.mon);
       if (nm && !plan.legendNext) {
         const x = this.matchup(cand, nm), y = this.matchup(cur, nm);
