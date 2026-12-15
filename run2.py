@@ -1689,8 +1689,10 @@ class Reader2:
             elif kind == 'items':
                 self.want('items', img, (1045, 110, 1300, 530), 1, edges=True, cut=2.0)
             if kind == 'map':
-                self.want('mapmsg', img, (400, 885, 1700, 1030), 4)
-                if RUN.fight_no <= 2 and time.time() - RUN.glow_t > 0.08:
+                scrolling = bridge.SCROLL.get('moving')       # the lair's opening scroll is being followed: nothing else is read (a slow PC)
+                if not scrolling:
+                    self.want('mapmsg', img, (400, 885, 1700, 1030), 4)
+                if RUN.fight_no <= 2 and not scrolling and time.time() - RUN.glow_t > 0.08:
                     RUN.glow_t = time.time()
                     RUN.see_glow(img)
                 if VIEWS['pic'] is not None and not VIEWS['busy'] and time.time() - VIEWS['t'] > 1.0 and LAIR.get('ok') and not LAIR.get('busy'):
@@ -2170,8 +2172,10 @@ def start_bridge():
                 LAIR.update(ok=bool(res.get('ok')), why='' if res.get('ok') else str(res.get('why') or 'unknown'), t=time.time())
             event('lair', ok=bool(res.get('ok')), why='' if res.get('ok') else str(res.get('why') or 'unknown'), again=again,
                   breaks=getattr(a[0], 'breaks', None) if a else None, links=res.get('links'),
-                  fed=getattr(a[0], 'fed', None), kept=len(getattr(a[0], 'kept', []) or []),
-                  fps=round(a[0].fed / max(0.1, a[0].t_last - a[0].t_first), 1) if a and getattr(a[0], 't_first', None) else None)
+                  fed=getattr(a[0], 'fed', None), kept=len(getattr(a[0], 'kept', []) or []), odo_only=getattr(a[0], 'odo_only', None),
+                  # stage times (s after the map first showed): the scroll's last keyframe, the end of this read
+                  scroll_s=round(a[0].t_last - a[0].t_first, 1) if a and getattr(a[0], 't_first', None) else None,
+                  since_map=round(time.time() - a[0].t_first, 1) if a and getattr(a[0], 't_first', None) else None)
             pic = a[0].picture() if res.get('ok') and a else None
             if pic is not None:
                 threading.Thread(target=views_start, args=(a[0], res), daemon=True).start()

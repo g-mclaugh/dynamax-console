@@ -21,6 +21,65 @@ def _prep(img):
     return cv2.resize(img, (960, 540), interpolation=cv2.INTER_AREA)
 
 
+class Odometer:
+    """Follows the opening scroll frame by frame, cheaply (a phase correlation of a 480x270 grey copy, ~5-10 ms, any capture speed).
+
+    The scroll is a pure vertical move. The expensive part of reading the map (ORB matching + pasting) is only needed once per ~100 px of
+    scroll: the odometer says when, and gives the position, so a slow PC that sees only a few frames a second still places every
+    keyframe (a friend's map, Dec 15: the live stitch skipped frames and left holes). y follows Stitcher's convention (up = smaller)."""
+    W, H = 480, 270
+
+    def __init__(self):
+        self.win = cv2.createHanningWindow((self.W, self.H), cv2.CV_32F)
+        self.reset()
+
+    def reset(self):
+        self.prev = None
+        self.y = 0.0
+        self.top = 0.0
+        self.epoch = 0           # +1 whenever a frame could not be followed: positions across it are not comparable
+        self.dy = 0.0
+        self.move_t = None       # last time the picture moved
+        self.still_t = None      # since when it stands still
+
+    def _small(self, img):
+        g = cv2.cvtColor(cv2.resize(img, (self.W, self.H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        m = float(g.mean())
+        g[:, :65] = m; g[:30] = m; g[215:] = m          # party panel, hearts, the message box stay put on screen
+        return g
+
+    def update(self, img, now=None):
+        """Feeds one frame; returns True while the scroll is followed (False: this frame could not be matched to the last one)."""
+        now = time.time() if now is None else now
+        g = self._small(img)
+        ok = True
+        if self.prev is not None:
+            (dx, dy), r = cv2.phaseCorrelate(self.prev, g, self.win)
+            if r >= 0.15 and abs(dx) <= 2.5:
+                self.dy = dy * 2.0
+                self.y -= self.dy
+            else:
+                self.epoch += 1; self.dy = 0.0; ok = False
+            if ok and abs(self.dy) >= 1.5:
+                self.move_t, self.still_t = now, None
+            elif ok and self.still_t is None:
+                self.still_t = now
+        self.prev = g
+        self.top = min(self.top, self.y)
+        return ok
+
+    def moving(self, now=None):
+        now = time.time() if now is None else now
+        return self.move_t is not None and now - self.move_t < 0.5
+
+    def finished(self, now=None):
+        """The camera has climbed to the boss and rests there, or has turned round: nothing more to learn from the scroll."""
+        now = time.time() if now is None else now
+        if self.top > -600:
+            return False            # still climbing (or only a glitch): the boss is far away
+        return self.y > self.top + 120 or (self.still_t is not None and now - self.still_t > 0.6)
+
+
 class Stitcher:
     """Pastes the frames of the opening scroll (start -> boss) into one tall picture."""
 
@@ -44,6 +103,9 @@ class Stitcher:
         self.still_t, self.still_y = None, 0.0
         self.last_spr = None   # world y of the last sprite search (it costs ~0.08 s: every 80 px of scroll is enough)
         self.fed, self.t_first, self.t_last = 0, None, None   # frames fed and when (to log how fast the scroll was seen)
+        self._placed = False
+        self.key_odo, self.key_epoch = None, None     # odometer position / epoch of the last keyframe (add_key)
+        self.odo_only, self.t_done = 0, None
         self.vel, self.t = None, None   # scroll speed (px/s) and time of the last placed frame, to bridge a frame that cannot be matched
 
     def _feat(self, img):
@@ -67,6 +129,7 @@ class Stitcher:
         """Returns True while frames are still being collected."""
         if self.done:
             return False
+        self._placed = False
         img = _prep(frame)
         f = self._feat(img)
         now = time.time()
@@ -89,6 +152,12 @@ class Stitcher:
                 v = dy / (now - self.t)
                 self.vel = v if self.vel is None else 0.5 * self.vel + 0.5 * v
             self.y -= dy              # picture moves down by dy when the camera goes up
+        self._commit(img, f, now)
+        return not self.done
+
+    def _commit(self, img, f, now):
+        """The frame has its place (self.y): remember it, look for sprites, keep it for the picture, see whether the scroll is over."""
+        self._placed = True
         self.t = now
         self.prev = f
         if not self.done and self.y <= self.top + 1 + 40 and (self.last_spr is None or abs(self.y - self.last_spr) >= 80):
@@ -110,6 +179,35 @@ class Stitcher:
                 self.done = True
         else:
             self.still_t, self.still_y = now, self.y
+
+
+    def add_key(self, frame, y_est, epoch):
+        """A keyframe from the odometer (y_est = its position, epoch = its run of followed frames). The odometer's position makes the match
+        a check, not a search: ORB refines it when both agree, otherwise the odometer's position stands. y_est None: no odometer, as add()."""
+        if self.done:
+            return False
+        if self.prev is None or y_est is None or self.key_odo is None or epoch != self.key_epoch:
+            r = self.add(frame)
+            self.key_odo, self.key_epoch = (y_est, epoch) if y_est is not None and self._placed else (None, None)
+            return r
+        img = _prep(frame)
+        f = self._feat(img)
+        now = time.time()
+        self.fed += 1
+        self.t_first = self.t_first or now
+        self.t_last = now
+        dy_est = self.key_odo - y_est             # how far the picture moved down since the last keyframe
+        dy = self._shift(self.prev, f)
+        if dy is None:
+            dy = dy_est; self.odo_only += 1
+        elif abs(dy - dy_est) > 15:
+            dy = dy_est; self.breaks += 1            # the two disagree: the odometer is the steadier one, but a reread should check
+        if self.t is not None and now > self.t:
+            v = dy / (now - self.t)
+            self.vel = v if self.vel is None else 0.5 * self.vel + 0.5 * v
+        self.y -= dy
+        self.key_odo = y_est
+        self._commit(img, f, now)
         return not self.done
 
     def leave(self):
@@ -142,6 +240,24 @@ class Stitcher:
             y0, im = fr[0]
             M[y0:y0 + lo_r, 130:] = im[:lo_r, 130:]
         return M
+
+
+def stitch_frames(frames):
+    """A finished Stitcher from saved frames (full-size BGR images in scroll order), by the same odometer + keyframes as the live read:
+    the saved frames of a slow PC are far apart, which the odometer follows. Time is the frame number here, not the clock."""
+    st, od, key = Stitcher(), Odometer(), None
+    for i, im in enumerate(frames):
+        if im is None:
+            continue
+        now = i * 0.07
+        ok = od.update(im, now)
+        fin = od.finished(now)
+        if key is None or abs(od.y - key) >= 100 or not ok or (fin and abs(od.y - key) >= 20):
+            st.add_key(cv2.resize(im, (960, 540), interpolation=cv2.INTER_AREA), od.y if ok else None, od.epoch); key = od.y
+        if fin or st.done:
+            break
+    st.leave()
+    return st
 
 
 def floor_masks(m):

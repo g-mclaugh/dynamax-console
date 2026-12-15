@@ -13,7 +13,7 @@ answers requests from this machine unless you pass --host 0.0.0.0.
     python bridge.py                 # OBS on 127.0.0.1:4455, scene source "Switch Capture Card"
     python bridge.py --frames DIR    # test on saved screenshots instead of OBS
 """
-import argparse, base64, difflib, glob, json, os, re, sys, threading, time, unicodedata, uuid
+import argparse, base64, difflib, glob, json, os, queue, re, sys, threading, time, unicodedata, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -50,6 +50,9 @@ def norm(s):
 
 def close(a, b, cut=0.8):
     return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() >= cut
+
+
+SCROLL = {'moving': False}   # the opening scroll of the lair map is being followed: the console reads nothing else meanwhile
 
 
 class Dex:
@@ -750,24 +753,37 @@ def main():
     tracker = MapTracker()
     stitch = lairmap.Stitcher()
     lair = {'res': None, 'busy': False}
+    odo = lairmap.Odometer()
+    # the opening scroll: every frame is followed cheaply by the odometer (any capture speed); only a keyframe per ~100 px goes to the
+    # stitcher, and only frames that moved are saved. While it runs nothing else is read (SCROLL['moving'] tells the console too).
+    scr = dict(fast=False, key_y=None, save_y=None, save_t=0.0, post=0)
+    write_q = queue.Queue()
+
+    def writer():
+        while True:
+            path, im = write_q.get()
+            try:
+                cv2.imwrite(path, im, [cv2.IMWRITE_JPEG_QUALITY, 75])
+            except Exception as e:
+                print('could not save frame:', e)
+    threading.Thread(target=writer, daemon=True).start()
 
     def reread(run_dir):
         """The live stitch failed or missed links (the reader was busy and skipped too much of the scroll): stitch again from the
         frames saved to the run's folder, with no hurry, and keep that read if it is better."""
         try:
             files = sorted(f for f in os.listdir(run_dir) if f[:3].isdigit() and f.endswith('.jpg'))
-            # every 2nd saved frame first (the saved frames are ~0.07 s apart, so half of them still overlap a lot: twice as fast, and the
-            # route is needed within the 15 s of the choice); every frame if that stitch had a gap
-            for sub in (files[::2], files):
+            # the saved frames go through the same odometer + keyframes as the live read (a slow PC's frames are far apart, which it
+            # follows); if that left a gap, the plain frame-by-frame stitch of every saved frame is the second try
+            st2 = lairmap.stitch_frames(cv2.imread(os.path.join(run_dir, f)) for f in files)
+            if st2.breaks or len(st2.kept) < 8:
                 st2 = lairmap.Stitcher()
-                st2.reread = True
-                for f in sub:
+                for f in files:
                     im = cv2.imread(os.path.join(run_dir, f))
                     if im is not None and not st2.add(im):
                         break
                 st2.leave()
-                if st2.breaks == 0 and len(st2.kept) >= 8 and sub is not files:
-                    break
+            st2.reread = True
             res2 = lairmap.read(st2, lib)
             good = lambda r: bool(r and r.get('ok')) and all(all(l for l in row) for row in r['links'])
             if res2.get('ok') and (good(res2) or not (lair['res'] or {}).get('ok')):
@@ -851,7 +867,6 @@ def main():
     state.pending, state.name_pending = pending, name_pending
     state.names = sorted({m['name'] for m in reader.dex.rentals + reader.dex.bosses}) if hasattr(reader, 'dex') else []
 
-    import queue
     lair_q = queue.Queue()
 
     def lair_worker():
@@ -862,6 +877,19 @@ def main():
             try:
                 if kind == 'reset':
                     stitch.reset(); lair['res'] = None; run_dir, n = v, 0   # a new run's scroll: start the picture again
+                elif kind == 'key' and not stitch.done:
+                    stitch.add_key(*v); n += 1
+                    if stitch.done:
+                        print('lair map: scroll captured (%d keyframes), reading...' % len(stitch.kept))
+                        read_lair(run_dir)
+                elif kind == 'finish' and not stitch.done:
+                    run_dir = run_dir or v
+                    stitch.leave()
+                    if stitch.done:
+                        print('lair map: scroll over, reading %d keyframes...' % len(stitch.kept))
+                        read_lair(run_dir)
+                    elif n:
+                        print('lair map: too few keyframes (%d), will try again' % n); n = 0
                 elif kind == 'frame' and not stitch.done:
                     stitch.add(v); n += 1
                     if stitch.done:
@@ -973,28 +1001,53 @@ def main():
             img = obs.frame()
             n += 1
             on_map = Reader.hearts(img) >= 3
+            fast = False
             if on_map and mapsave['dir']:
                 now = time.time()
                 if mapsave['run'] is None:  # first map frame of a new run: its own folder, so runs never mix
                     mapsave['run'] = os.path.join(mapsave['dir'], time.strftime('run_%H%M%S'))
                     os.makedirs(mapsave['run'], exist_ok=True)
                     mapsave['n'], mapsave['t0'] = 0, now
+                    odo.reset()
+                    scr.update(fast=True, key_y=None, save_y=None, save_t=0.0, post=0)
                     lair_q.put(('reset', mapsave['run']))
-                # the opening scroll goes by in a couple of seconds, so grab it as fast as the capture allows, then slow down
-                gap = 0.0 if now - mapsave['t0'] < 25 else 1.0
-                if mapsave['n'] < 400 and now - mapsave['t'] >= gap:
-                    mapsave['t'] = now; mapsave['n'] += 1
-                    cv2.imwrite(os.path.join(mapsave['run'], '%03d.jpg' % mapsave['n']), cv2.resize(img, (1280, 720)), [cv2.IMWRITE_JPEG_QUALITY, 75])
+                if scr['fast'] and stitch.done:
+                    scr['fast'] = False; SCROLL['moving'] = False
+                fast = scr['fast'] and not stitch.done
+                if fast:
+                    # follow the scroll (~5-10 ms a frame), keep a keyframe per ~100 px, save a frame per ~12 px: independent of how many
+                    # frames per second this PC manages. The reader, the event worker and the tracker stay idle until the scroll is over.
+                    ok = odo.update(img, now)
+                    SCROLL['moving'] = odo.moving(now)
+                    if mapsave['n'] < 400 and (scr['save_y'] is None or abs(odo.y - scr['save_y']) >= 12 or now - scr['save_t'] >= 1.0 or not ok):
+                        scr['save_y'], scr['save_t'] = odo.y, now; mapsave['n'] += 1
+                        write_q.put((os.path.join(mapsave['run'], '%03d.jpg' % mapsave['n']), cv2.resize(img, (1280, 720))))
+                    fin = odo.finished(now)
+                    if scr['key_y'] is None or abs(odo.y - scr['key_y']) >= 100 or not ok or (fin and abs(odo.y - scr['key_y']) >= 20):
+                        scr['key_y'] = odo.y
+                        lair_q.put(('key', (cv2.resize(img, (960, 540), interpolation=cv2.INTER_AREA), odo.y if ok else None, odo.epoch)))
+                    if fin:
+                        scr['fast'] = False; SCROLL['moving'] = False
+                        lair_q.put(('finish', mapsave['run']))
+                elif scr['fast'] is False and scr['post'] < 25 and mapsave['n'] < 400 and now - mapsave['t'] >= 1.0:
+                    # the scroll is over: the map stands still while you choose, a frame a second is plenty (25 of them: the scroll's own
+                    # frames are what a diagnostics zip needs, and what the reread stitches)
+                    mapsave['t'] = now; mapsave['n'] += 1; scr['post'] += 1
+                    write_q.put((os.path.join(mapsave['run'], '%03d.jpg' % mapsave['n']), cv2.resize(img, (1280, 720))))
             was_map, on_map_prev = on_map_prev, on_map
             if on_map:
-                if not stitch.done and lair_q.qsize() < 2:   # stitching takes ~0.1 s a frame: skip frames rather than fall behind the scroll
+                if not mapsave['dir'] and not stitch.done and lair_q.qsize() < 2:   # no odometer without saved frames: as before, skip frames rather than fall behind
                     lair_q.put(('frame', cv2.resize(img, (960, 540), interpolation=cv2.INTER_AREA)))
-                oy, epoch = tracker.track(img)
-                if n % 2 == 0 and not ev_q.full():
-                    ev_q.put_nowait((img, oy, epoch))
+                if fast:
+                    oy, epoch = tracker.oy, tracker.epoch
+                else:
+                    oy, epoch = tracker.track(img)
+                    if n % 2 == 0 and not ev_q.full():
+                        ev_q.put_nowait((img, oy, epoch))
             else:
                 tracker.lost()
                 if was_map and not stitch.done:
+                    scr['fast'] = False; SCROLL['moving'] = False
                     lair_q.put(('leave', mapsave['run']))
                 oy, epoch = 0.0, -1
             # Frames are grabbed fast but kept only in memory (one waiting slot: the newest). A frame that looks the same as the last one
@@ -1003,11 +1056,11 @@ def main():
             sm = cv2.resize(img, (128, 72), interpolation=cv2.INTER_AREA).astype(np.int16)
             moved = sig['v'] is None or float(np.abs(sm - sig['v']).mean()) > 1.0 or now2 - sig['t'] > 1.5
             with cv:
-                if slot['job'] is None and (n % 4 == 0 if on_map else moved):
+                if slot['job'] is None and not fast and (n % 4 == 0 if on_map else moved):
                     slot['job'] = (img, oy, epoch)
                     sig['v'], sig['t'] = sm, now2
                     cv.notify()
-            time.sleep(0.02 if on_map else a.interval)
+            time.sleep(0.004 if fast else 0.02 if on_map else a.interval)
         except KeyboardInterrupt:
             return
         except Exception as e:  # OBS closed or restarted: keep trying
