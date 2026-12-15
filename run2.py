@@ -60,6 +60,7 @@ SHIPPED_SIL = os.path.join(BRIDGE_DIR, 'silhouettes')    # the library the repo 
 LOCAL_SIL = spots.LOCAL_SIL                                # what this PC learns (local/, never committed)
 try:
     spots.migrate(SHIPPED_SIL)
+    spots.prune_local(SHIPPED_SIL)
 except Exception as _e:
     print('moving learnt silhouettes:', _e)
 

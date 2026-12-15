@@ -113,6 +113,39 @@ def migrate(shipped=None, local=None):
     return moved
 
 
+def prune_local(shipped=None, local=None):
+    """Delete a learnt silhouette (local/silhouettes/<Species>/NN.png) whose bytes are identical to a shipped one: after you
+    share and the maintainer imports, the next update ships the same picture, and the local copy is only a duplicate. Views are
+    never touched (they are not shipped). Safe to run every start. Returns the number of files deleted."""
+    shipped = shipped or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'silhouettes')
+    local = local or LOCAL_SIL
+    if not os.path.isdir(shipped) or not os.path.isdir(local):
+        return 0
+    have = set()
+    for sp in os.listdir(shipped):
+        d = os.path.join(shipped, sp)
+        if os.path.isdir(d) and not sp.startswith('_'):
+            have.update(_sha1(os.path.join(d, f)) for f in os.listdir(d) if f.endswith('.png'))
+    gone = 0
+    for sp in os.listdir(local):
+        d = os.path.join(local, sp)
+        if sp.startswith('_') or not os.path.isdir(d):
+            continue
+        for f in os.listdir(d):
+            p = os.path.join(d, f)
+            if f.endswith('.png') and os.path.isfile(p) and _sha1(p) in have:
+                try:
+                    os.remove(p)
+                    gone += 1
+                except OSError:
+                    pass
+        try:
+            os.rmdir(d)                      # only if nothing else is in it (no _views)
+        except OSError:
+            pass
+    return gone
+
+
 def crops(kept, mn, centers):
     """centers: {(f, k): (cx, cy)} in the stitched picture's 960-wide coordinates. Returns {(f, k): z-scored SIZE x SIZE crop}."""
     h = SIZE // 2
