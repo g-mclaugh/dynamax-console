@@ -756,13 +756,18 @@ def main():
         frames saved to the run's folder, with no hurry, and keep that read if it is better."""
         try:
             files = sorted(f for f in os.listdir(run_dir) if f[:3].isdigit() and f.endswith('.jpg'))
-            st2 = lairmap.Stitcher()
-            st2.reread = True
-            for f in files:
-                im = cv2.imread(os.path.join(run_dir, f))
-                if im is not None and not st2.add(im):
+            # every 2nd saved frame first (the saved frames are ~0.07 s apart, so half of them still overlap a lot: twice as fast, and the
+            # route is needed within the 15 s of the choice); every frame if that stitch had a gap
+            for sub in (files[::2], files):
+                st2 = lairmap.Stitcher()
+                st2.reread = True
+                for f in sub:
+                    im = cv2.imread(os.path.join(run_dir, f))
+                    if im is not None and not st2.add(im):
+                        break
+                st2.leave()
+                if st2.breaks == 0 and len(st2.kept) >= 8 and sub is not files:
                     break
-            st2.leave()
             res2 = lairmap.read(st2, lib)
             good = lambda r: bool(r and r.get('ok')) and all(all(l for l in row) for row in r['links'])
             if res2.get('ok') and (good(res2) or not (lair['res'] or {}).get('ok')):
@@ -795,7 +800,7 @@ def main():
             if run_dir and not clean:
                 # read again from every saved frame (it took 55 s on a busy PC in run 10, so only when the live read had gaps): the live stitch skips frames when the PC is busy (run 9 lost 3C
                 # to a seam and the 1A->2A line); the console waits for this second read before it advises a path
-                threading.Timer(1.5, reread, args=(run_dir,)).start()
+                threading.Timer(0.3, reread, args=(run_dir,)).start()
             if res.get('ok'):
                 save_pending(run_dir)
             print('lair map:', 'links %s, crossroads %d, encounters %d' % (res['links'], len(res['cross']), len(res['events'])) if res.get('ok') else 'not read (%s)' % res.get('why'))

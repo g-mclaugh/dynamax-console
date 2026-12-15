@@ -2169,7 +2169,9 @@ def start_bridge():
             else:
                 LAIR.update(ok=bool(res.get('ok')), why='' if res.get('ok') else str(res.get('why') or 'unknown'), t=time.time())
             event('lair', ok=bool(res.get('ok')), why='' if res.get('ok') else str(res.get('why') or 'unknown'), again=again,
-                  breaks=getattr(a[0], 'breaks', None) if a else None, links=res.get('links'))
+                  breaks=getattr(a[0], 'breaks', None) if a else None, links=res.get('links'),
+                  fed=getattr(a[0], 'fed', None), kept=len(getattr(a[0], 'kept', []) or []),
+                  fps=round(a[0].fed / max(0.1, a[0].t_last - a[0].t_first), 1) if a and getattr(a[0], 't_first', None) else None)
             pic = a[0].picture() if res.get('ok') and a else None
             if pic is not None:
                 threading.Thread(target=views_start, args=(a[0], res), daemon=True).start()

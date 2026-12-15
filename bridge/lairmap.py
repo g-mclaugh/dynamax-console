@@ -43,6 +43,7 @@ class Stitcher:
         self.seen = []         # (kind, x, world y, score)
         self.still_t, self.still_y = None, 0.0
         self.last_spr = None   # world y of the last sprite search (it costs ~0.08 s: every 80 px of scroll is enough)
+        self.fed, self.t_first, self.t_last = 0, None, None   # frames fed and when (to log how fast the scroll was seen)
         self.vel, self.t = None, None   # scroll speed (px/s) and time of the last placed frame, to bridge a frame that cannot be matched
 
     def _feat(self, img):
@@ -69,6 +70,9 @@ class Stitcher:
         img = _prep(frame)
         f = self._feat(img)
         now = time.time()
+        self.fed += 1
+        self.t_first = self.t_first or now
+        self.t_last = now
         if self.prev is None:
             self.y = 0.0
         else:
@@ -197,23 +201,30 @@ def _nodes(blob, scale_min=2000):
     return lab, [m for m in merged if m['area'] >= scale_min]
 
 
-def analyse(pic, sizes=(2, 4, 4), tol=12, zone=22, fill=()):
-    """links[f][k] = sorted next-row indexes reachable from fight k of row f; cross = junction (x, y) where two fights' lines meet;
-    events = sprites on the lines. Returns None when the picture does not show a lair of the expected shape."""
-    s = 2 / 3                                  # 960-wide picture -> 640 wide
-    ms = cv2.resize(pic, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
-    floor, blob = floor_masks(ms)
-    F = cv2.morphologyEx(cv2.bitwise_or(floor, blob), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
-    F[:, :90] = 0
-    # a sprite stands ON a line, but its colours are no floor: the line broke at run_121837's berries (1A->2A lost). Floor under each.
-    for e in fill:
-        cv2.circle(F, (int(e[1]), int(e[2])), 18, 255, -1)
-    sk = thin(F > 0)
-    lab, nodes = _nodes(blob)
-    # berries are pink too: a blob far smaller than the fight clouds is no fight (run_224912: 2000 px vs ~8000)
-    if len(nodes) > 4:
-        med = float(np.median([c['area'] for c in nodes]))
-        nodes = [c for c in nodes if c['area'] >= 0.35 * med]
+_LABEL_CACHE = {}
+
+
+def _label_boxes(pic):
+    """Centres (x, y) in picture pixels of the white one-line words the size of a type label (no OCR: the badge text only)."""
+    hsv = cv2.cvtColor(pic, cv2.COLOR_BGR2HSV)
+    white = ((hsv[..., 2] >= 185) & (hsv[..., 1] < 70)).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(white, np.ones((3, 11), np.uint8)))
+    out = []
+    for i in range(1, n):
+        x, y, w, h, area = st[i]
+        if 10 <= h <= 26 and 30 <= w <= 150 and area >= 0.25 * w * h:
+            out.append((x + w / 2.0, y + h / 2.0))
+    return out
+
+
+def _has_label(nd, boxes):
+    """A fight cloud has its type label below it (normally ~45 px right, ~50 px down; picture pixels = 1.5 x the 640 scale)."""
+    cx, cy = nd['cx'] * 1.5, nd['cy'] * 1.5
+    return any(cy - 30 <= ly <= cy + 220 and abs(lx - (cx + 45)) <= 230 for lx, ly in boxes)
+
+
+def _build_rows(nodes, lab, sizes):
+    """Fight spots grouped into rows (bottom row first, the boss last) or (None, why)."""
     nodes.sort(key=lambda c: c['cy'])
     # rows by y gap, top row (boss) first
     rows, cur = [], []
@@ -264,7 +275,47 @@ def analyse(pic, sizes=(2, 4, 4), tol=12, zone=22, fill=()):
     if rows and len(rows[-1]) == 1 and len(rows) == len(sizes) + 1:
         pass
     if [len(r) for r in rows[:len(sizes)]] != list(sizes) or len(rows) != len(sizes) + 1:
-        return dict(ok=False, why='rows %s' % [len(r) for r in rows])
+        return None, 'rows %s' % [len(r) for r in rows]
+    return rows, ''
+
+
+def analyse(pic, sizes=(2, 4, 4), tol=12, zone=22, fill=()):
+    """links[f][k] = sorted next-row indexes reachable from fight k of row f; cross = junction (x, y) where two fights' lines meet;
+    events = sprites on the lines. Returns None when the picture does not show a lair of the expected shape."""
+    s = 2 / 3                                  # 960-wide picture -> 640 wide
+    ms = cv2.resize(pic, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    floor, blob = floor_masks(ms)
+    F = cv2.morphologyEx(cv2.bitwise_or(floor, blob), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    F[:, :90] = 0
+    # a sprite stands ON a line, but its colours are no floor: the line broke at run_121837's berries (1A->2A lost). Floor under each.
+    for e in fill:
+        cv2.circle(F, (int(e[1]), int(e[2])), 18, 255, -1)
+    sk = thin(F > 0)
+    lab, nodes = _nodes(blob)
+    # berries are pink too: a blob far smaller than the fight clouds is no fight (run_224912: 2000 px vs ~8000)
+    if len(nodes) > 4:
+        med = float(np.median([c['area'] for c in nodes]))
+        nodes = [c for c in nodes if c['area'] >= 0.35 * med]
+    # a pink-purple boss area (Fairy, Psychic) gives floor patches that look like small fight clouds: a row too many (friend's map,
+    # Dec 15: rows [2, 4, 3, 2, 1]). Retry without the nodes that have no type label below them, then without the smallest nodes.
+    boxes = _label_boxes(pic)
+    sup = [c for c in nodes if _has_label(c, boxes)]
+    tries = [nodes]
+    if len(sup) != len(nodes):
+        tries.append(sup)
+    by_area = sorted(nodes, key=lambda c: c['area'])
+    for n_drop in (1, 2, 3, 4, 5, 6):
+        tries.append([c for c in nodes if c not in by_area[:n_drop]])
+    rows = None; lab0 = lab
+    for cand in tries:
+        lab = lab0.copy()
+        rows, why = _build_rows([dict(c, labs=list(c['labs'])) for c in cand], lab, sizes)
+        if rows is not None:
+            break
+        if cand is nodes:
+            why0 = why
+    if rows is None:
+        return dict(ok=False, why=why0)
     for i, r in enumerate(rows):
         for k, nd in enumerate(r):
             nd['id'] = (i, k)
