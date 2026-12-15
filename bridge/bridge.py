@@ -756,7 +756,7 @@ def main():
     odo = lairmap.Odometer()
     # the opening scroll: every frame is followed cheaply by the odometer (any capture speed); only a keyframe per ~100 px goes to the
     # stitcher, and only frames that moved are saved. While it runs nothing else is read (SCROLL['moving'] tells the console too).
-    scr = dict(fast=False, key_y=None, save_y=None, save_t=0.0, post=0)
+    scr = dict(fast=False, key_y=None, save_y=None, save_t=0.0, post=0, reset_done=True, t0=0.0)
     write_q = queue.Queue()
 
     def writer():
@@ -877,6 +877,7 @@ def main():
             try:
                 if kind == 'reset':
                     stitch.reset(); lair['res'] = None; run_dir, n = v, 0   # a new run's scroll: start the picture again
+                    scr['reset_done'] = True
                 elif kind == 'key' and not stitch.done:
                     stitch.add_key(*v); n += 1
                     if stitch.done:
@@ -888,8 +889,10 @@ def main():
                     if stitch.done:
                         print('lair map: scroll over, reading %d keyframes...' % len(stitch.kept))
                         read_lair(run_dir)
-                    elif n:
-                        print('lair map: too few keyframes (%d), will try again' % n); n = 0
+                    else:
+                        print('lair map: too few keyframes (%d), reading the saved frames' % n); n = 0
+                        if run_dir:
+                            threading.Timer(0.3, reread, args=(run_dir,)).start()
                 elif kind == 'frame' and not stitch.done:
                     stitch.add(v); n += 1
                     if stitch.done:
@@ -1009,11 +1012,12 @@ def main():
                     os.makedirs(mapsave['run'], exist_ok=True)
                     mapsave['n'], mapsave['t0'] = 0, now
                     odo.reset()
-                    scr.update(fast=True, key_y=None, save_y=None, save_t=0.0, post=0)
+                    scr.update(fast=True, key_y=None, save_y=None, save_t=0.0, post=0, reset_done=False, t0=now)
                     lair_q.put(('reset', mapsave['run']))
-                if scr['fast'] and stitch.done:
+                # stitch.done is the LAST run's until the worker has handled this run's 'reset': it must not end the scroll before that
+                if scr['fast'] and stitch.done and scr['reset_done']:
                     scr['fast'] = False; SCROLL['moving'] = False
-                fast = scr['fast'] and not stitch.done
+                fast = scr['fast'] and (not stitch.done or not scr['reset_done'])
                 if fast:
                     # follow the scroll (~5-10 ms a frame), keep a keyframe per ~100 px, save a frame per ~12 px: independent of how many
                     # frames per second this PC manages. The reader, the event worker and the tracker stay idle until the scroll is over.
@@ -1022,7 +1026,7 @@ def main():
                     if mapsave['n'] < 400 and (scr['save_y'] is None or abs(odo.y - scr['save_y']) >= 12 or now - scr['save_t'] >= 1.0 or not ok):
                         scr['save_y'], scr['save_t'] = odo.y, now; mapsave['n'] += 1
                         write_q.put((os.path.join(mapsave['run'], '%03d.jpg' % mapsave['n']), cv2.resize(img, (1280, 720))))
-                    fin = odo.finished(now)
+                    fin = odo.finished(now) or now - scr['t0'] > 14.0     # the odometer lost the scroll: read what there is
                     if scr['key_y'] is None or abs(odo.y - scr['key_y']) >= 100 or not ok or (fin and abs(odo.y - scr['key_y']) >= 20):
                         scr['key_y'] = odo.y
                         lair_q.put(('key', (cv2.resize(img, (960, 540), interpolation=cv2.INTER_AREA), odo.y if ok else None, odo.epoch)))
