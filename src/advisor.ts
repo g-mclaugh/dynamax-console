@@ -16,6 +16,8 @@ export interface Plan {
   humans: number;
   /** hearts left for the whole run (4 at the start; every faint costs one, and they never come back) */
   hearts?: number;
+  /** berries (+50% HP for everyone) come right before the next fight */
+  healNext?: boolean;
   /** regular fights still to come after the one in view (the next one included when looking from the After tab); the run is planned as if every fight is won */
   fightsLeft?: number;
 }
@@ -423,7 +425,8 @@ export class Advisor {
     const rows = team.filter((m) => m.mon).map((m) => {
       const cur = withItem(this.mon(m.mon)!, m.item);
       const pp = this.memberPP(m);
-      const cv = this.value(cur, HP_FRAC[m.hp], plan, pp) * statusFactor(m.status);
+      const hpNow = m.hp === 'fainted' ? HP_FRAC[m.hp] : plan.healNext ? Math.min(1, HP_FRAC[m.hp] + 0.5) : HP_FRAC[m.hp];   // berries are eaten before the next fight
+      const cv = this.value(cur, hpNow, plan, pp) * statusFactor(m.status);
       const why = this.swapWhy(cur, m.hp, cand, plan, pp);
       if (m.status) why.unshift(`their Pokémon has a status condition (${m.status.toUpperCase()})`);
       return { member: m, cur, curValue: cv, newValue: vc, gain: vc - cv, why };
@@ -436,7 +439,7 @@ export class Advisor {
     // The run is planned as if every fight is won, so a bar that is only low because of this fight's damage is not a reason to swap
     // (berries and the next fights' healing cover it): a swap must also be better at full health.
     // ...unless it is badly hurt with few hearts left: then the fresh Pokemon's full HP is what keeps the run alive (Garrett, Dec 13)
-    const urgent = top && (top.member.hp === 'red' || top.member.hp === 'fainted' || (top.member.hp === 'yellow' && (plan.hearts ?? 4) <= 2));
+    const urgent = top && !plan.healNext && (top.member.hp === 'red' || top.member.hp === 'fainted' || (top.member.hp === 'yellow' && (plan.hearts ?? 4) <= 2));
     if (verdict === 'take' && top && source === 'claim' && !urgent) {
       const even = vc - this.value(top.cur, 1, plan, this.memberPP(top.member)) * statusFactor(top.member.status);
       if (even < 3) verdict = 'maybe';
@@ -499,6 +502,7 @@ export class Advisor {
   private swapWhy(cur: Mon, hp: HpState, cand: Mon, plan: Plan, pp?: number[]): string[] {
     const w: string[] = [];
     if (hp === 'fainted') w.push('their Pokémon has fainted');
+    else if (plan.healNext) w.push('berries right after this fight restore 50% HP, so HP is not a reason to swap');
     else if (hp === 'red') w.push('their Pokémon is nearly out of HP');
     else if (hp === 'yellow') w.push('their Pokémon is hurt');
     const ppw = pp && pp.length && !(plan.bossAlt && plan.bossAlt.length > 1) ? this.ppWarning(cur, pp, plan.boss) : null;
@@ -507,7 +511,7 @@ export class Advisor {
     const a = mean(bl.map((x) => this.matchup(cand, x))), b = mean(bl.map((x) => this.matchup(cur, x)));
     const bn = bl.length > 1 ? 'the possible bosses overall' : plan.boss.name;
     if (a - b >= 8) w.push(`${displayName(cand)} matches up better against ${bn}`);
-    else if (b - a >= 8) w.push(`${displayName(cur)} is the stronger pick against ${bn} at full health, so this swap is only for the fresh HP`);
+    else if (b - a >= 8) w.push(`${displayName(cur)} is the stronger pick against ${bn}${plan.healNext ? '' : ' at full health, so this swap is only for the fresh HP'}`);
     const nm = this.mon(plan.next?.mon);
     if (nm && !plan.legendNext) {
       const x = this.matchup(cand, nm), y = this.matchup(cur, nm);

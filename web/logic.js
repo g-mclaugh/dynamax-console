@@ -441,6 +441,7 @@ function computeSwap(s, ctl, data, foes) {
   }
   if (!plan) { res.why = 'No boss chosen (control page).'; return res; }
   if (!team.some((m) => m.mon)) { res.why = 'Your Pokémon is not known (control page).'; return res; }
+  { const n0 = s.fight_no || 0, e0 = LAST_ROUTE && LAST_ROUTE.events && LAST_ROUTE.events[n0]; if (e0 && e0.event === 'berries') plan.healNext = true; }
   const r = adv.adviseSwap(cand.id, team, plan, 'claim');
   const mine = r.rows.find((x) => x.member.kind === 'me');
   res.ok = true; res.name = cand.name; res.verdict = r.verdict; res.gain = mine ? Math.round(mine.gain) : null; res.mineVerdict = mine && mine.gain >= 8 ? 'take' : mine && mine.gain >= 3 ? 'maybe' : 'pass';

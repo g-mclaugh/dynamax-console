@@ -770,7 +770,8 @@ var DMX = (() => {
       const rows = team.filter((m) => m.mon).map((m) => {
         const cur = withItem(this.mon(m.mon), m.item);
         const pp = this.memberPP(m);
-        const cv = this.value(cur, HP_FRAC[m.hp], plan, pp) * statusFactor(m.status);
+        const hpNow = m.hp === "fainted" ? HP_FRAC[m.hp] : plan.healNext ? Math.min(1, HP_FRAC[m.hp] + 0.5) : HP_FRAC[m.hp];
+        const cv = this.value(cur, hpNow, plan, pp) * statusFactor(m.status);
         const why = this.swapWhy(cur, m.hp, cand, plan, pp);
         if (m.status) why.unshift(`their Pok\xE9mon has a status condition (${m.status.toUpperCase()})`);
         return { member: m, cur, curValue: cv, newValue: vc, gain: vc - cv, why };
@@ -779,7 +780,7 @@ var DMX = (() => {
       const need = source === "claim" ? 8 : 6;
       const top = eligible[0];
       let verdict = !top ? "none" : top.gain >= need ? "take" : top.gain >= 3 ? "maybe" : "pass";
-      const urgent = top && (top.member.hp === "red" || top.member.hp === "fainted" || top.member.hp === "yellow" && (plan.hearts ?? 4) <= 2);
+      const urgent = top && !plan.healNext && (top.member.hp === "red" || top.member.hp === "fainted" || top.member.hp === "yellow" && (plan.hearts ?? 4) <= 2);
       if (verdict === "take" && top && source === "claim" && !urgent) {
         const even = vc - this.value(top.cur, 1, plan, this.memberPP(top.member)) * statusFactor(top.member.status);
         if (even < 3) verdict = "maybe";
@@ -841,6 +842,7 @@ var DMX = (() => {
     swapWhy(cur, hp, cand, plan, pp) {
       const w = [];
       if (hp === "fainted") w.push("their Pok\xE9mon has fainted");
+      else if (plan.healNext) w.push("berries right after this fight restore 50% HP, so HP is not a reason to swap");
       else if (hp === "red") w.push("their Pok\xE9mon is nearly out of HP");
       else if (hp === "yellow") w.push("their Pok\xE9mon is hurt");
       const ppw = pp && pp.length && !(plan.bossAlt && plan.bossAlt.length > 1) ? this.ppWarning(cur, pp, plan.boss) : null;
@@ -849,7 +851,7 @@ var DMX = (() => {
       const a = mean(bl.map((x) => this.matchup(cand, x))), b = mean(bl.map((x) => this.matchup(cur, x)));
       const bn = bl.length > 1 ? "the possible bosses overall" : plan.boss.name;
       if (a - b >= 8) w.push(`${displayName(cand)} matches up better against ${bn}`);
-      else if (b - a >= 8) w.push(`${displayName(cur)} is the stronger pick against ${bn} at full health, so this swap is only for the fresh HP`);
+      else if (b - a >= 8) w.push(`${displayName(cur)} is the stronger pick against ${bn}${plan.healNext ? "" : " at full health, so this swap is only for the fresh HP"}`);
       const nm = this.mon(plan.next?.mon);
       if (nm && !plan.legendNext) {
         const x = this.matchup(cand, nm), y = this.matchup(cur, nm);
