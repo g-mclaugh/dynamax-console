@@ -1020,6 +1020,15 @@ def main():
             except Exception as e:
                 print('read error:', e)
     threading.Thread(target=worker, daemon=True).start()
+    def prune_bg(current=None):
+        try:
+            gone = prune_runs(mapsave['dir'], a.keep_runs, current=current)
+            if gone:
+                print('deleted %d old map-frame runs (keeping the newest %d)' % (gone, a.keep_runs))
+        except Exception as e:
+            print('old map frames:', e)
+    if mapsave['dir']:
+        prune_bg()      # at start-up, before any capture
     obs, n, on_map_prev = None, 0, False
     sig = {'v': None, 't': 0.0}
     while True:
@@ -1034,12 +1043,11 @@ def main():
                 if mapsave['run'] is None:  # first map frame of a new run: its own folder, so runs never mix
                     mapsave['run'] = os.path.join(mapsave['dir'], time.strftime('run_%H%M%S'))
                     os.makedirs(mapsave['run'], exist_ok=True)
-                    try:
-                        gone = prune_runs(mapsave['dir'], a.keep_runs, current=mapsave['run'])
-                        if gone:
-                            print('deleted %d old map-frame runs (keeping the newest %d)' % (gone, a.keep_runs))
-                    except Exception as e:
-                        print('old map frames:', e)
+                    # old runs go later, off this loop: deleting 21 of them here froze capture for ~2 s at the start of the scroll
+                    # (run_154618 lost rows 1-2 and read 'rows [4, 1]'). The scroll is over in at most 14 s.
+                    t = threading.Timer(20.0, prune_bg, args=(mapsave['run'],))
+                    t.daemon = True
+                    t.start()
                     mapsave['n'], mapsave['t0'] = 0, now
                     odo.reset()
                     scr.update(fast=True, key_y=None, save_y=None, save_t=0.0, post=0, reset_done=False, t0=now)
