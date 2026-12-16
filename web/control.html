@@ -446,7 +446,8 @@ function drawMap(s) {
   setHTML($('mapSvg'), svg); setHTML($('nodes'), nodes);
   const ls = s.lair_status || {};
   const rowsOk = rows.length >= 3 && rows.slice(0, 3).every((r, f) => r.length === [2, 4, 4][f]), lairOk = L && L.links && L.links.length === 3;
-  setHTML($('mapState'), `types <b class="${rowsOk ? 'good' : 'bad'}">${rowsOk ? '✓' : '✗'}</b> · links <b class="${lairOk ? 'good' : 'bad'}">${lairOk ? '✓' : ls.busy ? '…' : '✗'}</b>` + (!lairOk && ls.ok === false ? ` <span class="bad">(${esc(ls.why)})</span>` : ''));
+  const xc = (L && L.cross) || [], xrOk = xc.length === 2 && xc.every((c) => (c.sources || []).every((q) => q[0] === 1)) && [].concat(...xc.map((c) => c.sources.map((q) => q[1]))).sort().join() === '0,1,2,3';
+  setHTML($('mapState'), `types <b class="${rowsOk ? 'good' : 'bad'}">${rowsOk ? '✓' : '✗'}</b> · links <b class="${lairOk ? 'good' : 'bad'}">${lairOk ? '✓' : ls.busy ? '…' : '✗'}</b>` + (lairOk ? ` · crossroads <b class="${xrOk ? 'good' : 'bad'}">${xrOk ? '✓' : '✗'}</b>` : '') + (!lairOk && ls.ok === false ? ` <span class="bad">(${esc(ls.why)})</span>` : ''));
   const img = $('lairImg');
   if (j.lair_img && img.dataset.v !== String(j.lair_img)) { img.dataset.v = j.lair_img; img.src = '/api/lair.jpg?v=' + j.lair_img; }
 }

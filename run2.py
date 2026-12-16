@@ -2232,7 +2232,7 @@ def start_bridge():
                 threading.Thread(target=views_start, args=(a[0], res), daemon=True).start()
                 # every line between the fights read (gaps in the stitch alone no longer hold the route back: run 12's second read took
                 # 53 s on a busy PC, so the route only showed 11 s into the 15 s choice; the second read still replaces it when done)
-                clean = not again and all(all(l for l in row) for row in res.get('links') or [[]])
+                clean = not again and all(all(l for l in row) for row in res.get('links') or [[]]) and lairmap.cross_ok(res)
                 threading.Thread(target=lair_types, args=(pic, res, again, clean), daemon=True).start()
             elif again:
                 LAIR.update(final=True, t=time.time())

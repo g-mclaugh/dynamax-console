@@ -785,7 +785,7 @@ def main():
                 st2.leave()
             st2.reread = True
             res2 = lairmap.read(st2, lib)
-            good = lambda r: bool(r and r.get('ok')) and all(all(l for l in row) for row in r['links'])
+            good = lambda r: bool(r and r.get('ok')) and all(all(l for l in row) for row in r['links']) and lairmap.cross_ok(r)
             if res2.get('ok') and (good(res2) or not (lair['res'] or {}).get('ok')):
                 stitch.__dict__.update(st2.__dict__)      # silhouette crops etc. follow the better read
                 stitch.__dict__.pop('reread', None)
@@ -812,7 +812,7 @@ def main():
         try:
             res = lairmap.read(stitch, lib)
             lair['res'] = res
-            clean = res.get('ok') and getattr(stitch, 'breaks', 1) == 0 and all(all(l for l in row) for row in res['links'])
+            clean = res.get('ok') and getattr(stitch, 'breaks', 1) == 0 and all(all(l for l in row) for row in res['links']) and lairmap.cross_ok(res)
             if run_dir and not clean:
                 # read again from every saved frame (it took 55 s on a busy PC in run 10, so only when the live read had gaps): the live stitch skips frames when the PC is busy (run 9 lost 3C
                 # to a seam and the 1A->2A line); the console waits for this second read before it advises a path

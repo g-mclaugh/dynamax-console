@@ -650,6 +650,21 @@ def place(res, evs):
     return out
 
 
+def cross_ok(res):
+    """A full read has exactly two crossroads after fight 2 (row 1) that between them take all four of its paths
+    (checked on 28 real maps: 26 read so)."""
+    try:
+        cs = res['cross']
+        if len(cs) != 2:
+            return False
+        got = [sorted(s[1] for s in c['sources'] if s[0] == 1) for c in cs]
+        if any(len({s[0] for s in c['sources']}) != 1 or c['sources'][0][0] != 1 for c in cs):
+            return False
+        return sorted(got[0] + got[1]) == [0, 1, 2, 3]
+    except Exception:
+        return False
+
+
 def read(st, lib=None):
     """Everything readable from a finished Stitcher: dict(ok, links, cross, events) or dict(ok=False, why)."""
     pic = st.picture()
