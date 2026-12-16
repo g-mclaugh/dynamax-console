@@ -194,6 +194,33 @@ def _from_png(p):
     return (p.astype(np.float32) / 42.5 - 3)
 
 
+def load_types():
+    """species (lower case) -> its types, the table Library.has_type uses: bridge/species_types.json, filled in with every rental
+    from core/data.json (the table alone lacked 85 of the library's species, Barbaracle and Slowking among them, so they were
+    never ruled out at a spot of another type)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    f = os.path.join(here, 'species_types.json')
+    out = json.load(open(f)) if os.path.exists(f) else {}
+    d = _load_json(os.path.join(here, '..', 'core', 'data.json'), {})
+    for m in d.get('rentals', []):
+        name = ((m.get('form') or '') + ' ' + m['name']).strip().lower()
+        if m.get('types'):
+            out.setdefault(name, [t.lower() for t in m['types']])
+    return out
+
+
+def can_have_type(types, species, label):
+    """Can this species stand at a spot labelled `label` (types: load_types())? No label or a species the table lacks = yes."""
+    if not label:
+        return True
+    t = types.get(species.lower()) or types.get(species.lower().replace('.', '').replace(' ', '-'))
+    if t:
+        return label.lower() in t
+    # a form the table does not list (Alolan Raichu, Galarian Mr. Mime): the labels it was named at would hide it at its
+    # other type (named once at an Electric spot, it would vanish from Psychic ones), so do not filter it
+    return True
+
+
 class Library:
     def __init__(self, folder, local=_DEFAULT):
         self.dir = folder                                # shipped with the repo: read only
@@ -201,8 +228,7 @@ class Library:
         self.items = {}      # species -> [crop]
         self.refused = ''    # why the last add() kept nothing (for the log)
         self.meta = {}       # species -> [type labels the spot had when it was named]
-        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'species_types.json')
-        self.types = json.load(open(f)) if os.path.exists(f) else {}
+        self.types = load_types()
         self.load()
 
     def load(self):
@@ -275,14 +301,7 @@ class Library:
 
     def has_type(self, species, label):
         """Can this species stand at a spot labelled `label`? Known from the type table, else from the labels it was named at; unknown = yes."""
-        if not label:
-            return True
-        t = self.types.get(species.lower()) or self.types.get(species.lower().replace('.', '').replace(' ', '-'))
-        if t:
-            return label.lower() in t
-        # a form the table does not list (Alolan Raichu, Galarian Mr. Mime): the labels it was named at would hide it at its
-        # other type (named once at an Electric spot, it would vanish from Psychic ones), so do not filter it
-        return True
+        return can_have_type(self.types, species, label)
 
     def scores(self, crop):
         """[(species, score)] for every species in the library, best first: the best normalised correlation of a library crop's core

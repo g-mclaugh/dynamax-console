@@ -64,7 +64,7 @@ def guesses(items):
         if p is None or p.shape != (spots.SIZE, spots.SIZE) or not lib.items:
             continue
         sc = lib.scores(spots._from_png(p))
-        it['guess'] = sc[:2]
+        it['guess'] = lib.match(sc, it.get('label'), top=2) or None      # like the console: only species that can have the spot's type
 
 
 def b64(data):
@@ -94,7 +94,7 @@ def page(items, sprites=False):
     cards = []
     for i, it in enumerate(items):
         g = it.get('guess')
-        gtxt = '' if not g else 'library guess: %s %.2f' % (g[0][0], g[0][1])
+        gtxt = '' if not g else 'library guess%s: %s %.2f' % (' (%s-type only)' % it['label'].upper() if it.get('label') else '', g[0][0], g[0][1])
         ref = reference(it['species'])
         flag = ' flag' if disagrees(it) else ''
         warn = '' if it['known'] else '<div class="w">not a rental/boss name we know</div>'

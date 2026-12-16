@@ -115,22 +115,28 @@ def check():
     import cv2
     import spots
     lib = spots.Library(SIL, local=None)
+    try:                # each picture's type label (cached by the review/audit pages): like the console, only species of that type
+        import sil_picker
+    except ImportError:
+        sil_picker = None
     ok = tot = 0
     bad = []
     for sp, crops in sorted(lib.items.items()):
         if len(crops) < 2:
             continue
+        files = sorted(f for f in os.listdir(os.path.join(SIL, sp)) if f.endswith('.png'))
         for i, c in enumerate(crops):
             rest = crops[:i] + crops[i + 1:]
             lib.items[sp] = rest
-            sc = lib.scores(c)
+            label = sil_picker.label_of(open(os.path.join(SIL, sp, files[i]), 'rb').read()) if sil_picker and len(files) == len(crops) else None
+            sc = lib.match(lib.scores(c), label, top=1)
             lib.items[sp] = crops
             tot += 1
             if sc and sc[0][0] == sp:
                 ok += 1
             else:
                 bad.append('%s #%d -> %s' % (sp, i + 1, sc[0][0] if sc else '?'))
-    print('right first guess: %d of %d (%.0f%%)' % (ok, tot, 100.0 * ok / max(1, tot)))
+    print('right first guess: %d of %d (%.0f%%), among Pokemon of the type on each picture' % (ok, tot, 100.0 * ok / max(1, tot)))
     for b in bad[:40]:
         print('  ' + b)
 
