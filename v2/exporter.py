@@ -60,25 +60,29 @@ def pending(sil_dir, exports_dir, shipped_dir=None):
     return out
 
 
-def count(sil_dir, exports_dir, shipped_dir=None):
-    new = pending(sil_dir, exports_dir, shipped_dir)
+def _counts(new):
     named = [x for x in new if '/_views/' not in x[1]]
     return dict(silhouettes=len(named), views=len(new) - len(named), species=len({x[0] for x in new}))
 
 
-def export(sil_dir, exports_dir, version='', shipped_dir=None, mark=True):
-    """Write exports/silhouettes_<time>.zip with every pending silhouette (and the species' type labels). Returns its path and
-    the counts, or None when there is nothing new."""
-    new = pending(sil_dir, exports_dir, shipped_dir)
+def count(sil_dir, exports_dir, shipped_dir=None):
+    return _counts(pending(sil_dir, exports_dir, shipped_dir))
+
+
+def export(sil_dir, exports_dir, version='', shipped_dir=None, mark=True, new=None, suffix=''):
+    """Write exports/silhouettes_<time><suffix>.zip with every pending silhouette (or only `new`, a part of pending()) and the
+    species' type labels. Returns its path and the counts, or None when there is nothing new."""
+    if new is None:
+        new = pending(sil_dir, exports_dir, shipped_dir)
     if not new:
         return None
     os.makedirs(exports_dir, exist_ok=True)
-    name = 'silhouettes_%s.zip' % time.strftime('%Y%m%d_%H%M%S')
+    name = 'silhouettes_%s%s.zip' % (time.strftime('%Y%m%d_%H%M%S'), suffix)
     path = os.path.join(exports_dir, name)
     meta = _load(os.path.join(sil_dir, 'types.json'), {})
     species = sorted({sp for sp, _, _ in new})
     info = dict(made=time.strftime('%Y-%m-%d %H:%M'), console=version, python=platform.python_version(),
-                counts=count(sil_dir, exports_dir, shipped_dir), species=species)
+                counts=_counts(new), species=species)
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for sp, rel, _ in new:
             z.write(os.path.join(sil_dir, rel), 'silhouettes/' + rel)
@@ -105,30 +109,70 @@ def upload_enabled(local_dir):
     return not os.path.exists(os.path.join(local_dir, 'no_upload'))
 
 
-def upload(sil_dir, exports_dir, version='', shipped_dir=None, url=UPLOAD_URL, min_new=1):
-    """Send everything pending to the maintainer's review queue (nothing goes into the library until it is reviewed there).
-    The zip is the same one "Export new silhouettes" makes; exported.json is only updated when the server accepted it, so a
-    failed upload (offline, server down) is simply tried again next time. Returns the counts, None when there was too little new,
-    or raises."""
-    if len(pending(sil_dir, exports_dir, shipped_dir)) < min_new:
+BATCH_BYTES = 2 * 1024 * 1024    # per upload: a 15 MB backlog in one request was refused (502) in front of the server
+
+
+def batches(sil_dir, new, max_bytes=BATCH_BYTES):
+    """Split pending() into parts of at most max_bytes of png (pngs barely compress, so the zip is about that size). Species stay
+    whole where they fit, so a reviewer sees each one in a single zip; one bigger than max_bytes alone is cut into pieces."""
+    by_sp = {}
+    for x in new:
+        by_sp.setdefault(x[0], []).append((x, os.path.getsize(os.path.join(sil_dir, x[1]))))
+    out, cur, size = [], [], 0
+    for sp in sorted(by_sp):
+        files = by_sp[sp]
+        total = sum(s for _, s in files)
+        if total > max_bytes:
+            for x, s in files:
+                if cur and size + s > max_bytes:
+                    out.append(cur)
+                    cur, size = [], 0
+                cur.append(x)
+                size += s
+            continue
+        if cur and size + total > max_bytes:
+            out.append(cur)
+            cur, size = [], 0
+        cur.extend(x for x, _ in files)
+        size += total
+    if cur:
+        out.append(cur)
+    return out
+
+
+def upload(sil_dir, exports_dir, version='', shipped_dir=None, url=UPLOAD_URL, min_new=1, max_bytes=BATCH_BYTES):
+    """Send everything pending to the maintainer's review queue (nothing goes into the library until it is reviewed there), in
+    zips of about max_bytes each. Each zip is an "Export new silhouettes" zip of its part; exported.json is updated after each
+    one the server accepted, so after a failure (offline, server down) only the rest is tried again next time. Returns the counts
+    sent (with 'error' when a later part failed), None when there was too little new, or raises when no part got through."""
+    new = pending(sil_dir, exports_dir, shipped_dir)
+    if len(new) < min_new:
         return None
-    r = export(sil_dir, exports_dir, version, shipped_dir, mark=False)
-    if not r:
-        return None
-    try:
-        with open(r['path'], 'rb') as fh:
-            data = fh.read()
-        req = urllib.request.Request(url, data=data, method='POST', headers={'Content-Type': 'application/zip', 'User-Agent': 'dynamax-console/' + (version or '?')})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            if resp.status != 200:
-                raise RuntimeError('server answered %s' % resp.status)
-        mark_exported(exports_dir, r['hashes'])
-    finally:
+    parts = batches(sil_dir, new, max_bytes)
+    sent = []
+    for i, part in enumerate(parts, 1):
         try:
-            os.remove(r['path'])      # the zip was only a carrier; the manual export keeps its own
-        except OSError:
-            pass
-    return {k: r[k] for k in ('silhouettes', 'views', 'species')}
+            r = export(sil_dir, exports_dir, version, shipped_dir, mark=False, new=part,
+                       suffix='_part%02d' % i if len(parts) > 1 else '')
+            try:
+                with open(r['path'], 'rb') as fh:
+                    data = fh.read()
+                req = urllib.request.Request(url, data=data, method='POST', headers={'Content-Type': 'application/zip', 'User-Agent': 'dynamax-console/' + (version or '?')})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    if resp.status != 200:
+                        raise RuntimeError('server answered %s' % resp.status)
+                mark_exported(exports_dir, r['hashes'])
+                sent.extend(part)
+            finally:
+                try:
+                    os.remove(r['path'])      # the zip was only a carrier; the manual export keeps its own
+                except OSError:
+                    pass
+        except Exception as e:
+            if not sent:
+                raise
+            return dict(_counts(sent), error='sent %d of %d parts, then: %s' % (i - 1, len(parts), e))
+    return _counts(sent)
 
 
 def write_manifest(sil_dir):

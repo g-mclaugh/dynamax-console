@@ -2750,7 +2750,7 @@ def upload_loop():
             if exporter.upload_enabled(LOCAL_DIR) and not A.replay:
                 r = exporter.upload(LOCAL_SIL, os.path.join(HERE, 'exports'), VERSION, SHIPPED_SIL)
                 if r:
-                    UPLOAD.update(last=time.strftime('%H:%M'), error=None, sent=UPLOAD['sent'] + r['silhouettes'])
+                    UPLOAD.update(last=time.strftime('%H:%M'), error=r.get('error'), sent=UPLOAD['sent'] + r['silhouettes'])
                     print('silhouettes sent for review: %d (%d views)' % (r['silhouettes'], r['views']))
         except Exception as e:
             UPLOAD['error'] = str(e)[:120]      # offline or server down: tried again next time
