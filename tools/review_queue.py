@@ -162,7 +162,8 @@ def review_page():
     p = review_silhouettes.page(items, sprites=True)
     p = p.replace('<button onclick="dl()">Download decisions</button>', FINISH_UI +
                   ' <button onclick="dl()" title="save decisions.json instead (not needed)" style="font-size:12px">download</button>')
-    return p.replace('</script>', '</script>' + FINISH_JS, 1) if '</script>' in p else p
+    # after the page's own script (the last one): the name picker's scripts come first, and FINISH_JS needs upd() and cs to exist
+    return p + FINISH_JS
 
 
 def finish(decisions):
