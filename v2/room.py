@@ -21,8 +21,18 @@ def player_slice(p):
     return {'me': b.get('me'), 'hp': b.get('hp'), 'hpmax': b.get('hpmax'), 'moves': b.get('moves'), 'party': p['state'].get('party')}
 
 
+def split_code(text):
+    """'ABCDE-WXYZ' (the console code) -> ('ABCDE', 'WXYZ'). The 5-letter viewer code alone cannot write, so it is refused here."""
+    t = (text or '').strip().upper().replace(' ', '')
+    code, _, key = t.partition('-')
+    if len(code) != 5 or len(key) != 4:
+        raise ValueError('paste the console code (like ABCDE-WXYZ) from the console that started the room; the 5-letter code is only for viewing on the site')
+    return code, key
+
+
 class RoomShare:
-    def __init__(self, base, code, slot, get_payload, log=print, interval=1.0):
+    def __init__(self, base, code, slot, get_payload, log=print, interval=1.0, key=None):
+        self.key = key
         self.base, self.code, self.slot, self.get_payload, self.log, self.interval = base.rstrip('/'), code, slot, get_payload, log, interval
         self.sent = {}
         self.ok = None
@@ -35,7 +45,8 @@ class RoomShare:
             return json.load(r)
 
     def create(self):
-        self.code = self.post('', {})['code']
+        r = self.post('', {})
+        self.code, self.key = r['code'], r['key']
         return self.code
 
     def step(self, now=None):
@@ -56,11 +67,11 @@ class RoomShare:
                 self.sent[k] = s
         sent = list(patch)
         if patch:
-            self.post('/%s/shared' % self.code, {'src': 'slot%d' % self.slot, 't': t, 'patch': patch})
+            self.post('/%s/shared' % self.code, {'key': self.key, 'src': 'slot%d' % self.slot, 't': t, 'patch': patch})
         mine = player_slice(p)
         s = json.dumps(mine, sort_keys=True, default=str)
         if self.sent.get('_me') != s:
-            self.post('/%s/player/%d' % (self.code, self.slot), {'t': t, 'value': mine})
+            self.post('/%s/player/%d' % (self.code, self.slot), {'key': self.key, 't': t, 'value': mine})
             self.sent['_me'] = s
             sent.append('player')
         return sent
@@ -85,7 +96,7 @@ class RoomShare:
         self.stopped = True
 
     def status(self):
-        return {'code': self.code, 'slot': self.slot, 'ok': self.ok, 'error': self.error, 'url': self.base}
+        return {'code': self.code, 'console_code': '%s-%s' % (self.code, self.key), 'slot': self.slot, 'ok': self.ok, 'error': self.error, 'url': self.base}
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()

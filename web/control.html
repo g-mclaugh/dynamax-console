@@ -181,11 +181,13 @@
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span class="dim">I am player</span>
         <select id="roomSlot" style="width:auto;min-width:64px;appearance:auto"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></div>
       <button id="roomNew" style="width:100%;margin-bottom:10px">Start a new room</button>
-      <div style="display:flex;gap:8px"><input id="roomCode" maxlength="5" placeholder="CODE" style="flex:1;min-width:0;box-sizing:border-box;font:inherit;font-size:18px;letter-spacing:.2em;text-transform:uppercase;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px"><button id="roomJoin">Join</button></div>
+      <div style="display:flex;gap:8px"><input id="roomCode" maxlength="10" placeholder="CONSOLE CODE" style="flex:1;min-width:0;box-sizing:border-box;font:inherit;font-size:18px;letter-spacing:.2em;text-transform:uppercase;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px"><button id="roomJoin">Join</button></div>
     </div>
     <div id="roomOn" style="display:none">
-      <div class="dim" style="font-size:14px">Room code (give it to your party)</div>
-      <div id="roomShow" style="font-size:40px;font-weight:800;letter-spacing:.25em;margin:4px 0"></div>
+      <div class="dim" style="font-size:14px">Viewer code: for pokeutilities.com/dynamax (read only)</div>
+      <div id="roomShow" style="font-size:36px;font-weight:800;letter-spacing:.25em;margin:2px 0 10px"></div>
+      <div class="dim" style="font-size:14px">Console code: for other people running this console</div>
+      <div id="roomKey" style="font-size:22px;font-weight:700;letter-spacing:.15em;margin:2px 0 8px;user-select:all"></div>
       <div id="roomMsg" class="dim" style="font-size:14px;margin-bottom:10px"></div>
       <button id="roomLeave" class="danger" style="width:100%">Leave room</button>
     </div>
@@ -594,7 +596,7 @@ function renderRoom() {
   $('roomOff').style.display = r ? 'none' : 'block'; $('roomOn').style.display = r ? 'block' : 'none';
   $('roomBtn').textContent = r ? 'Room ' + r.code : 'Room';
   $('roomBtn').classList.toggle('on', !!(r && r.ok));
-  if (r) { $('roomShow').textContent = r.code; $('roomMsg').textContent = r.ok === false ? 'Cannot reach the server (' + (r.error || '') + '); trying again.' : r.ok ? 'Sharing as player ' + (r.slot + 1) + '.' : 'Connecting…'; }
+  if (r) { $('roomShow').textContent = r.code; $('roomKey').textContent = r.console_code; $('roomMsg').textContent = r.ok === false ? 'Cannot reach the server (' + (r.error || '') + '); trying again.' : r.ok ? 'Sharing as player ' + (r.slot + 1) + '.' : 'Connecting…'; }
 }
 function render() {
   renderRoom();
