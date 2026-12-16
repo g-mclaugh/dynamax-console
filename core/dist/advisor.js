@@ -23,7 +23,8 @@ var DMX = (() => {
     Advisor: () => Advisor,
     FOE_HP: () => FOE_HP,
     HP_FRAC: () => HP_FRAC,
-    ROW_SIZES: () => ROW_SIZES
+    ROW_SIZES: () => ROW_SIZES,
+    layoutLair: () => layoutLair
   });
 
   // core/src/calc.ts
@@ -1324,5 +1325,81 @@ var DMX = (() => {
       }).sort((a, b) => b.score - a.score);
     }
   };
+
+  // core/src/lair.ts
+  var YS = [500, 350, 200, 55];
+  function layoutLair(inp, o) {
+    const W = o.W, H = o.H ?? 560, pad = o.pad ?? 96;
+    const ys = YS.map((y) => y * H / 560);
+    const sizes = ROW_SIZES;
+    const pos = (f, k) => ({ x: pad + (W - pad - 10) * (k + 0.5) / sizes[f], y: ys[f] });
+    const best = inp.best ?? null, chosen = inp.chosen ?? [], cur = inp.cur ?? 0;
+    const links = inp.links ?? null;
+    const X = (inp.cross ?? []).map((c) => {
+      const f = c.sources[0][0], ks = c.sources.map((s) => s[1]);
+      const to = [...new Set(ks.flatMap((k) => links?.[f]?.[k] ?? []))].sort((a, b) => a - b);
+      const pts = ks.map((k) => pos(f, k).x).concat(to.map((t) => pos(f + 1, f === 2 ? 0 : t).x));
+      return { f, ks, to, p: { x: pts.reduce((a, b) => a + b, 0) / pts.length, y: (ys[f] + ys[f + 1]) / 2 } };
+    });
+    const crossOf = (f, k) => X.findIndex((c) => c.f === f && c.ks.includes(k));
+    const seg = /* @__PURE__ */ new Map();
+    const addSeg = (a, b, lit, walked) => {
+      const key = [a.x, a.y, b.x, b.y].join();
+      const s = seg.get(key) ?? { x1: a.x, y1: a.y, x2: b.x, y2: b.y, lit: false, walked: false };
+      s.lit = s.lit || lit;
+      s.walked = s.walked || walked;
+      seg.set(key, s);
+    };
+    if (links) for (let f = 0; f < 3; f++) (links[f] ?? []).forEach((to, k) => to.forEach((j) => {
+      const a = pos(f, k), b = pos(f + 1, f === 2 ? 0 : j);
+      const lit = !!best && best[f] === k && (f === 2 || best[f + 1] === j) && f >= cur - 1;
+      const walked = chosen[f] === k && (f === 2 || chosen[f + 1] === j);
+      const ci = crossOf(f, k), c = ci >= 0 && X[ci].to.includes(j) ? X[ci] : null;
+      if (!c) {
+        addSeg(a, b, lit, walked);
+        return;
+      }
+      addSeg(a, c.p, !!best && best[f] === k && c.to.includes(best[f + 1]) && f >= cur - 1, chosen[f] === k && c.to.includes(chosen[f + 1]));
+      addSeg(c.p, b, !!best && c.ks.includes(best[f]) && best[f + 1] === j && f >= cur - 1, c.ks.includes(chosen[f]) && chosen[f + 1] === j);
+    }));
+    const segments = [...seg.values()].sort((u, v) => Number(u.lit || u.walked) - Number(v.lit || v.walked));
+    const marks = [], placed = /* @__PURE__ */ new Set();
+    const place = (kind, m, edge) => {
+      const key = (kind ?? "-") + Math.round(m.x) + "," + Math.round(m.y);
+      if (placed.has(key)) return;
+      placed.add(key);
+      marks.push({ x: m.x, y: m.y, kind, edge });
+    };
+    const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    for (const e of inp.events ?? []) {
+      const k = e.k ?? e.ks?.[0];
+      if (k == null) continue;
+      const a = pos(e.f, k), ci = e.cross != null ? e.cross : crossOf(e.f, k), c = X[ci];
+      if (e.j == null) {
+        if (!c) continue;
+        place(e.kind, mid(a, c.p), { f: e.f, k, j: null });
+        continue;
+      }
+      const b = pos(e.f + 1, e.f === 2 ? 0 : e.j), via = e.cross != null || c && c.to.includes(e.j) ? c : null;
+      place(e.kind, via ? mid(via.p, b) : mid(a, b), { f: e.f, k, j: e.j });
+    }
+    if (o.slots && links) {
+      for (let f = 0; f < 3; f++) (links[f] ?? []).forEach((to, k) => {
+        const a = pos(f, k), ci = crossOf(f, k), c = ci >= 0 ? X[ci] : null;
+        if (c && !marks.some((m) => m.edge.f === f && m.edge.k === k && m.edge.j === null)) place(null, mid(a, c.p), { f, k, j: null });
+        to.forEach((j) => {
+          const b = pos(f + 1, f === 2 ? 0 : j), via = c && c.to.includes(j) ? c : null;
+          if (!marks.some((m) => m.edge.f === f && m.edge.k === k && m.edge.j === (f === 2 ? 0 : j))) place(null, via ? mid(via.p, b) : mid(a, b), { f, k, j: f === 2 ? 0 : j });
+        });
+      });
+    }
+    const nodes = [];
+    for (let f = 0; f < 4; f++) for (let k = 0; k < sizes[f]; k++) {
+      const p = pos(f, k), t = f === 3 ? null : inp.types?.[f]?.[k] ?? null;
+      const taken2 = chosen[f] === k;
+      nodes.push({ f, k, x: p.x, y: p.y, type: t || null, best: !!best && best[f] === k && f >= cur - 1, taken: taken2, gone: f < cur && chosen[f] != null && !taken2 });
+    }
+    return { W, H, ys, nodes, segments, crosses: X.map((c) => ({ x: c.p.x, y: c.p.y, f: c.f, ks: c.ks, to: c.to })), marks };
+  }
   return __toCommonJS(entry_exports);
 })();

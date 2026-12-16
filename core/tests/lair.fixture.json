@@ -1,0 +1,1053 @@
+[
+ {
+  "name": "real lair, console size",
+  "input": {
+   "types": [
+    [
+     "fire",
+     "water"
+    ],
+    [
+     "grass",
+     "ice",
+     "fighting",
+     "rock"
+    ],
+    [
+     "dark",
+     "steel",
+     "fairy",
+     "dragon"
+    ],
+    []
+   ],
+   "links": [
+    [
+     [
+      0,
+      1,
+      2
+     ],
+     [
+      2,
+      3
+     ]
+    ],
+    [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      2,
+      3
+     ]
+    ],
+    [
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ]
+    ]
+   ],
+   "cross": [
+    {
+     "sources": [
+      [
+       1,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       1,
+       2
+      ]
+     ]
+    }
+   ],
+   "events": [
+    {
+     "kind": "backpacker",
+     "f": 1,
+     "k": 3,
+     "j": 1
+    },
+    {
+     "kind": "berries",
+     "f": 0,
+     "k": 0,
+     "j": 1
+    },
+    {
+     "kind": "scientist",
+     "f": 1,
+     "k": 0,
+     "j": null
+    },
+    {
+     "kind": "backpacker",
+     "f": 0,
+     "k": 0,
+     "j": 2
+    },
+    {
+     "kind": "berries",
+     "f": 2,
+     "k": 2,
+     "j": 0
+    }
+   ],
+   "best": [
+    1,
+    0,
+    2,
+    0
+   ],
+   "chosen": [
+    1,
+    0,
+    null,
+    null
+   ],
+   "cur": 2
+  },
+  "opts": {
+   "W": 700
+  },
+  "expected": {
+   "W": 700,
+   "H": 560,
+   "ys": [
+    500,
+    350,
+    200,
+    55
+   ],
+   "nodes": [
+    {
+     "f": 0,
+     "k": 0,
+     "x": 244.5,
+     "y": 500,
+     "type": "fire",
+     "best": false,
+     "taken": false,
+     "gone": true
+    },
+    {
+     "f": 0,
+     "k": 1,
+     "x": 541.5,
+     "y": 500,
+     "type": "water",
+     "best": false,
+     "taken": true,
+     "gone": false
+    },
+    {
+     "f": 1,
+     "k": 0,
+     "x": 170.25,
+     "y": 350,
+     "type": "grass",
+     "best": true,
+     "taken": true,
+     "gone": false
+    },
+    {
+     "f": 1,
+     "k": 1,
+     "x": 318.75,
+     "y": 350,
+     "type": "ice",
+     "best": false,
+     "taken": false,
+     "gone": true
+    },
+    {
+     "f": 1,
+     "k": 2,
+     "x": 467.25,
+     "y": 350,
+     "type": "fighting",
+     "best": false,
+     "taken": false,
+     "gone": true
+    },
+    {
+     "f": 1,
+     "k": 3,
+     "x": 615.75,
+     "y": 350,
+     "type": "rock",
+     "best": false,
+     "taken": false,
+     "gone": true
+    },
+    {
+     "f": 2,
+     "k": 0,
+     "x": 170.25,
+     "y": 200,
+     "type": "dark",
+     "best": false,
+     "taken": false,
+     "gone": false
+    },
+    {
+     "f": 2,
+     "k": 1,
+     "x": 318.75,
+     "y": 200,
+     "type": "steel",
+     "best": false,
+     "taken": false,
+     "gone": false
+    },
+    {
+     "f": 2,
+     "k": 2,
+     "x": 467.25,
+     "y": 200,
+     "type": "fairy",
+     "best": true,
+     "taken": false,
+     "gone": false
+    },
+    {
+     "f": 2,
+     "k": 3,
+     "x": 615.75,
+     "y": 200,
+     "type": "dragon",
+     "best": false,
+     "taken": false,
+     "gone": false
+    },
+    {
+     "f": 3,
+     "k": 0,
+     "x": 393,
+     "y": 55,
+     "type": null,
+     "best": true,
+     "taken": false,
+     "gone": false
+    }
+   ],
+   "segments": [
+    {
+     "x1": 244.5,
+     "y1": 500,
+     "x2": 170.25,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 244.5,
+     "y1": 500,
+     "x2": 318.75,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 244.5,
+     "y1": 500,
+     "x2": 467.25,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 541.5,
+     "y1": 500,
+     "x2": 467.25,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 541.5,
+     "y1": 500,
+     "x2": 615.75,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 170.25,
+     "y1": 350,
+     "x2": 289.05,
+     "y2": 275,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 289.05,
+     "y1": 275,
+     "x2": 170.25,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 289.05,
+     "y1": 275,
+     "x2": 318.75,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 318.75,
+     "y1": 350,
+     "x2": 289.05,
+     "y2": 275,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 467.25,
+     "y1": 350,
+     "x2": 289.05,
+     "y2": 275,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 615.75,
+     "y1": 350,
+     "x2": 318.75,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 615.75,
+     "y1": 350,
+     "x2": 467.25,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 615.75,
+     "y1": 350,
+     "x2": 615.75,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 170.25,
+     "y1": 200,
+     "x2": 393,
+     "y2": 55,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 318.75,
+     "y1": 200,
+     "x2": 393,
+     "y2": 55,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 615.75,
+     "y1": 200,
+     "x2": 393,
+     "y2": 55,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 467.25,
+     "y1": 200,
+     "x2": 393,
+     "y2": 55,
+     "lit": true,
+     "walked": false
+    }
+   ],
+   "crosses": [
+    {
+     "x": 289.05,
+     "y": 275,
+     "f": 1,
+     "ks": [
+      0,
+      1,
+      2
+     ],
+     "to": [
+      0,
+      1
+     ]
+    }
+   ],
+   "marks": [
+    {
+     "x": 467.25,
+     "y": 275,
+     "kind": "backpacker",
+     "edge": {
+      "f": 1,
+      "k": 3,
+      "j": 1
+     }
+    },
+    {
+     "x": 281.625,
+     "y": 425,
+     "kind": "berries",
+     "edge": {
+      "f": 0,
+      "k": 0,
+      "j": 1
+     }
+    },
+    {
+     "x": 229.65,
+     "y": 312.5,
+     "kind": "scientist",
+     "edge": {
+      "f": 1,
+      "k": 0,
+      "j": null
+     }
+    },
+    {
+     "x": 355.875,
+     "y": 425,
+     "kind": "backpacker",
+     "edge": {
+      "f": 0,
+      "k": 0,
+      "j": 2
+     }
+    },
+    {
+     "x": 430.125,
+     "y": 127.5,
+     "kind": "berries",
+     "edge": {
+      "f": 2,
+      "k": 2,
+      "j": 0
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "same lair, narrow with edit slots",
+  "input": {
+   "types": [
+    [
+     "fire",
+     "water"
+    ],
+    [
+     "grass",
+     "ice",
+     "fighting",
+     "rock"
+    ],
+    [
+     "dark",
+     "steel",
+     "fairy",
+     "dragon"
+    ],
+    []
+   ],
+   "links": [
+    [
+     [
+      0,
+      1,
+      2
+     ],
+     [
+      2,
+      3
+     ]
+    ],
+    [
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      2,
+      3
+     ]
+    ],
+    [
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ],
+     [
+      0
+     ]
+    ]
+   ],
+   "cross": [
+    {
+     "sources": [
+      [
+       1,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       1,
+       2
+      ]
+     ]
+    }
+   ],
+   "events": [
+    {
+     "kind": "backpacker",
+     "f": 1,
+     "k": 3,
+     "j": 1
+    },
+    {
+     "kind": "berries",
+     "f": 0,
+     "k": 0,
+     "j": 1
+    },
+    {
+     "kind": "scientist",
+     "f": 1,
+     "k": 0,
+     "j": null
+    },
+    {
+     "kind": "backpacker",
+     "f": 0,
+     "k": 0,
+     "j": 2
+    },
+    {
+     "kind": "berries",
+     "f": 2,
+     "k": 2,
+     "j": 0
+    }
+   ],
+   "best": [
+    1,
+    0,
+    2,
+    0
+   ],
+   "chosen": [
+    1,
+    0,
+    null,
+    null
+   ],
+   "cur": 2
+  },
+  "opts": {
+   "W": 400,
+   "H": 560,
+   "pad": 30,
+   "slots": true
+  },
+  "expected": {
+   "W": 400,
+   "H": 560,
+   "ys": [
+    500,
+    350,
+    200,
+    55
+   ],
+   "nodes": [
+    {
+     "f": 0,
+     "k": 0,
+     "x": 120,
+     "y": 500,
+     "type": "fire",
+     "best": false,
+     "taken": false,
+     "gone": true
+    },
+    {
+     "f": 0,
+     "k": 1,
+     "x": 300,
+     "y": 500,
+     "type": "water",
+     "best": false,
+     "taken": true,
+     "gone": false
+    },
+    {
+     "f": 1,
+     "k": 0,
+     "x": 75,
+     "y": 350,
+     "type": "grass",
+     "best": true,
+     "taken": true,
+     "gone": false
+    },
+    {
+     "f": 1,
+     "k": 1,
+     "x": 165,
+     "y": 350,
+     "type": "ice",
+     "best": false,
+     "taken": false,
+     "gone": true
+    },
+    {
+     "f": 1,
+     "k": 2,
+     "x": 255,
+     "y": 350,
+     "type": "fighting",
+     "best": false,
+     "taken": false,
+     "gone": true
+    },
+    {
+     "f": 1,
+     "k": 3,
+     "x": 345,
+     "y": 350,
+     "type": "rock",
+     "best": false,
+     "taken": false,
+     "gone": true
+    },
+    {
+     "f": 2,
+     "k": 0,
+     "x": 75,
+     "y": 200,
+     "type": "dark",
+     "best": false,
+     "taken": false,
+     "gone": false
+    },
+    {
+     "f": 2,
+     "k": 1,
+     "x": 165,
+     "y": 200,
+     "type": "steel",
+     "best": false,
+     "taken": false,
+     "gone": false
+    },
+    {
+     "f": 2,
+     "k": 2,
+     "x": 255,
+     "y": 200,
+     "type": "fairy",
+     "best": true,
+     "taken": false,
+     "gone": false
+    },
+    {
+     "f": 2,
+     "k": 3,
+     "x": 345,
+     "y": 200,
+     "type": "dragon",
+     "best": false,
+     "taken": false,
+     "gone": false
+    },
+    {
+     "f": 3,
+     "k": 0,
+     "x": 210,
+     "y": 55,
+     "type": null,
+     "best": true,
+     "taken": false,
+     "gone": false
+    }
+   ],
+   "segments": [
+    {
+     "x1": 120,
+     "y1": 500,
+     "x2": 75,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 120,
+     "y1": 500,
+     "x2": 165,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 120,
+     "y1": 500,
+     "x2": 255,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 300,
+     "y1": 500,
+     "x2": 255,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 300,
+     "y1": 500,
+     "x2": 345,
+     "y2": 350,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 75,
+     "y1": 350,
+     "x2": 147,
+     "y2": 275,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 147,
+     "y1": 275,
+     "x2": 75,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 147,
+     "y1": 275,
+     "x2": 165,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 165,
+     "y1": 350,
+     "x2": 147,
+     "y2": 275,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 255,
+     "y1": 350,
+     "x2": 147,
+     "y2": 275,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 345,
+     "y1": 350,
+     "x2": 165,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 345,
+     "y1": 350,
+     "x2": 255,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 345,
+     "y1": 350,
+     "x2": 345,
+     "y2": 200,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 75,
+     "y1": 200,
+     "x2": 210,
+     "y2": 55,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 165,
+     "y1": 200,
+     "x2": 210,
+     "y2": 55,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 345,
+     "y1": 200,
+     "x2": 210,
+     "y2": 55,
+     "lit": false,
+     "walked": false
+    },
+    {
+     "x1": 255,
+     "y1": 200,
+     "x2": 210,
+     "y2": 55,
+     "lit": true,
+     "walked": false
+    }
+   ],
+   "crosses": [
+    {
+     "x": 147,
+     "y": 275,
+     "f": 1,
+     "ks": [
+      0,
+      1,
+      2
+     ],
+     "to": [
+      0,
+      1
+     ]
+    }
+   ],
+   "marks": [
+    {
+     "x": 255,
+     "y": 275,
+     "kind": "backpacker",
+     "edge": {
+      "f": 1,
+      "k": 3,
+      "j": 1
+     }
+    },
+    {
+     "x": 142.5,
+     "y": 425,
+     "kind": "berries",
+     "edge": {
+      "f": 0,
+      "k": 0,
+      "j": 1
+     }
+    },
+    {
+     "x": 111,
+     "y": 312.5,
+     "kind": "scientist",
+     "edge": {
+      "f": 1,
+      "k": 0,
+      "j": null
+     }
+    },
+    {
+     "x": 187.5,
+     "y": 425,
+     "kind": "backpacker",
+     "edge": {
+      "f": 0,
+      "k": 0,
+      "j": 2
+     }
+    },
+    {
+     "x": 232.5,
+     "y": 127.5,
+     "kind": "berries",
+     "edge": {
+      "f": 2,
+      "k": 2,
+      "j": 0
+     }
+    },
+    {
+     "x": 97.5,
+     "y": 425,
+     "kind": null,
+     "edge": {
+      "f": 0,
+      "k": 0,
+      "j": 0
+     }
+    },
+    {
+     "x": 277.5,
+     "y": 425,
+     "kind": null,
+     "edge": {
+      "f": 0,
+      "k": 1,
+      "j": 2
+     }
+    },
+    {
+     "x": 322.5,
+     "y": 425,
+     "kind": null,
+     "edge": {
+      "f": 0,
+      "k": 1,
+      "j": 3
+     }
+    },
+    {
+     "x": 111,
+     "y": 237.5,
+     "kind": null,
+     "edge": {
+      "f": 1,
+      "k": 0,
+      "j": 0
+     }
+    },
+    {
+     "x": 156,
+     "y": 237.5,
+     "kind": null,
+     "edge": {
+      "f": 1,
+      "k": 0,
+      "j": 1
+     }
+    },
+    {
+     "x": 156,
+     "y": 312.5,
+     "kind": null,
+     "edge": {
+      "f": 1,
+      "k": 1,
+      "j": null
+     }
+    },
+    {
+     "x": 201,
+     "y": 312.5,
+     "kind": null,
+     "edge": {
+      "f": 1,
+      "k": 2,
+      "j": null
+     }
+    },
+    {
+     "x": 300,
+     "y": 275,
+     "kind": null,
+     "edge": {
+      "f": 1,
+      "k": 3,
+      "j": 2
+     }
+    },
+    {
+     "x": 345,
+     "y": 275,
+     "kind": null,
+     "edge": {
+      "f": 1,
+      "k": 3,
+      "j": 3
+     }
+    },
+    {
+     "x": 142.5,
+     "y": 127.5,
+     "kind": null,
+     "edge": {
+      "f": 2,
+      "k": 0,
+      "j": 0
+     }
+    },
+    {
+     "x": 187.5,
+     "y": 127.5,
+     "kind": null,
+     "edge": {
+      "f": 2,
+      "k": 1,
+      "j": 0
+     }
+    },
+    {
+     "x": 277.5,
+     "y": 127.5,
+     "kind": null,
+     "edge": {
+      "f": 2,
+      "k": 3,
+      "j": 0
+     }
+    }
+   ]
+  }
+ }
+]

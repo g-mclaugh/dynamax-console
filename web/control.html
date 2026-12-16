@@ -409,8 +409,7 @@ function unsureBox(r) {
 let mapRes = null, ROUTE_LOCK = null;
 function drawMap(s) {
   const rows = (s.map && s.map.rows) || [], L = s.lair;
-  const W = $('mapwrap').clientWidth, H = 560, ys = [500, 350, 200, 55], sizes = [2, 4, 4, 1];
-  const pos = (f, k) => ({ x: 96 + (W - 106) * (k + 0.5) / sizes[f], y: ys[f] });
+  const W = $('mapwrap').clientWidth, H = 560, sizes = [2, 4, 4, 1];
   const res = mapRes, best = res && res.ok && res.source === 'map' ? res.path : null, chosen = (res && res.chosen) || [];
   const cur = res ? res.row : 0;
   const types = [0, 1, 2, 3].map((f) => (res && res.stages && res.stages[f]) ? res.stages[f].map((o) => o.type) : (rows[f] || []).map((c) => (c.type || '').toLowerCase()));
@@ -419,52 +418,19 @@ function drawMap(s) {
   // how each fight went: in progress, cleared (and caught), or blown out of the den
   const mark = (r) => !r ? '<span class="mk">✓</span>' : r.state === 'fighting' ? '<span class="mk fight">⚔</span>' : r.state === 'lost' ? '<span class="mk lost">✗</span>' :
     '<span class="mk won">✓</span>' + (r.caught ? '<span class="ball" title="caught"></span>' : '');
-  // crossroads: the lines of several fights meet at one spot, then split to the next row's paths
-  const X = ((L && L.cross) || []).map((c) => {
-    const f = c.sources[0][0], ks = c.sources.map((x) => x[1]);
-    const to = [...new Set(ks.flatMap((k) => ((L.links || [])[f] || [])[k] || []))].sort();
-    const pts = ks.map((k) => pos(f, k).x).concat(to.map((t) => pos(f + 1, f === 2 ? 0 : t).x));
-    return { f, ks, to, p: { x: pts.reduce((a2, b2) => a2 + b2, 0) / pts.length, y: (ys[f] + ys[f + 1]) / 2 } };
-  });
-  const crossOf = (f, k) => X.findIndex((c) => c.f === f && c.ks.includes(k));
-  const seg = new Map();   // one line per pair of points, lit/walked if any route through it is
-  const addSeg = (a, b2, lit, walked) => {
-    const key = [a.x, a.y, b2.x, b2.y].join();
-    const o = seg.get(key) || { a, b: b2, lit: false, walked: false };
-    o.lit = o.lit || lit; o.walked = o.walked || walked; seg.set(key, o);
-  };
-  if (L && L.links) for (let f = 0; f < 3; f++) (L.links[f] || []).forEach((to, k) => to.forEach((j2) => {
-    const a = pos(f, k), b2 = pos(f + 1, f === 2 ? 0 : j2);
-    const lit = !!best && best[f] === k && (f === 2 || best[f + 1] === j2) && f >= cur - 1;
-    const walked = chosen[f] === k && (f === 2 || chosen[f + 1] === j2);
-    const ci = crossOf(f, k), c = ci >= 0 && X[ci].to.includes(j2) ? X[ci] : null;
-    if (!c) { addSeg(a, b2, lit, walked); return; }
-    addSeg(a, c.p, !!best && best[f] === k && c.to.includes(best[f + 1]) && f >= cur - 1, chosen[f] === k && c.to.includes(chosen[f + 1]));
-    addSeg(c.p, b2, !!best && c.ks.includes(best[f]) && best[f + 1] === j2 && f >= cur - 1, c.ks.includes(chosen[f]) && chosen[f + 1] === j2);
-  }));
-  for (const o of [...seg.values()].sort((u, v) => (u.lit || u.walked) - (v.lit || v.walked)))
-    svg += `<line x1="${o.a.x}" y1="${o.a.y}" x2="${o.b.x}" y2="${o.b.y}" stroke="${o.lit ? '#22e06b' : o.walked ? '#ffffff' : '#39405c'}" stroke-width="${o.lit ? 7 : o.walked ? 5 : 3}" ${o.lit ? 'stroke-dasharray="2 12" stroke-linecap="round"' : ''} opacity="${o.lit || o.walked ? 1 : .7}"/>`;
-  for (const c of X) svg += `<circle cx="${c.p.x}" cy="${c.p.y}" r="9" fill="#2b3150" stroke="#8b93b8" stroke-width="2"/>`;
-  // encounters sit on the line they were read on: before a crossroads, after it, or between two fights
-  const ev = { berries: '🍓', scientist: '🔬', backpacker: '🎒' }, placed = new Set();
-  if (L && L.events) for (const e of L.events) {
-    const a = pos(e.f, e.k), ci = e.cross != null ? e.cross : crossOf(e.f, e.k), c = X[ci];
-    let m;
-    if (e.j == null) { if (!c) continue; m = { x: (a.x + c.p.x) / 2, y: (a.y + c.p.y) / 2 }; }
-    else {
-      const b2 = pos(e.f + 1, e.f === 2 ? 0 : e.j), via = e.cross != null || (c && c.to.includes(e.j)) ? c : null;
-      m = via ? { x: (via.p.x + b2.x) / 2, y: (via.p.y + b2.y) / 2 } : { x: (a.x + b2.x) / 2, y: (a.y + b2.y) / 2 };
-    }
-    const key = e.kind + Math.round(m.x) + ',' + Math.round(m.y);
-    if (placed.has(key)) continue;
-    placed.add(key);
-    nodes += `<div style="position:absolute;left:${m.x}px;top:${m.y}px;transform:translate(-50%,-50%);font-size:24px;filter:drop-shadow(0 2px 3px #000)">${ev[e.kind] || '•'}</div>`;
-  }
+  // where everything goes (lines, crossroads, encounters, paths) comes from core/src/lair.ts, the same code the site's map uses
+  const lay = DMX.layoutLair({ types, links: L && L.links ? L.links : null, cross: (L && L.cross) || [], events: (L && L.events) || [], best, chosen, cur }, { W, H });
+  const ys = lay.ys, pos = (f, k) => lay.nodes.find((n) => n.f === f && n.k === k);
+  for (const o of lay.segments)
+    svg += `<line x1="${o.x1}" y1="${o.y1}" x2="${o.x2}" y2="${o.y2}" stroke="${o.lit ? '#22e06b' : o.walked ? '#ffffff' : '#39405c'}" stroke-width="${o.lit ? 7 : o.walked ? 5 : 3}" ${o.lit ? 'stroke-dasharray="2 12" stroke-linecap="round"' : ''} opacity="${o.lit || o.walked ? 1 : .7}"/>`;
+  for (const c of lay.crosses) svg += `<circle cx="${c.x}" cy="${c.y}" r="9" fill="#2b3150" stroke="#8b93b8" stroke-width="2"/>`;
+  const ev = { berries: '🍓', scientist: '🔬', backpacker: '🎒' };
+  for (const m of lay.marks)
+    nodes += `<div style="position:absolute;left:${m.x}px;top:${m.y}px;transform:translate(-50%,-50%);font-size:24px;filter:drop-shadow(0 2px 3px #000)">${ev[m.kind] || '•'}</div>`;
   ['Fight 1', 'Fight 2', 'Fight 3', 'Boss'].forEach((l, f) => { nodes += `<div class="rowlab" style="top:${ys[f]}px">${l}</div>`; });
   for (let f = 0; f < 4; f++) for (let k = 0; k < sizes[f]; k++) {
     const t = f === 3 ? null : types[f][k];
-    const p = pos(f, k), isBest = best && best[f] === k && f >= cur - 1, taken = chosen[f] === k;
-    const gone = f < cur && chosen[f] != null && !taken;
+    const p = pos(f, k), isBest = p.best, taken = p.taken, gone = p.gone;
     const met = taken && j.foes && MON[j.foes[String(f + 1)]];
     const g = met ? fullName(met) : res && res.stages && res.stages[f] && res.stages[f][k] && res.stages[f][k].guess;
     const boss = f === 3 && (s.bosses || []).length <= 1 ? MON[(s.bosses || [])[0] || ctl.boss] : null;

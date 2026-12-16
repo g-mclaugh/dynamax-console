@@ -3,7 +3,8 @@
   "private": true,
   "description": "Builds core/dist/advisor.js from core/src/ (only needed when you change the advisor)",
   "scripts": {
-    "build": "esbuild core/src/entry.ts --bundle --format=iife --global-name=DMX --outfile=core/dist/advisor.js"
+    "build": "esbuild core/src/entry.ts --bundle --format=iife --global-name=DMX --outfile=core/dist/advisor.js",
+    "test": "node --test core/tests/lair.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.24.0"
