@@ -47,6 +47,7 @@ def collect(zips):
                 seen.add(h)
                 items.append({'key': os.path.basename(zp) + '/' + n, 'species': parts[1], 'png': data, 'known': parts[1] in names,
                               'label': sil_picker.label_of(data)})
+                items[-1]['unread'] = sil_picker.unreadable(data)
     sil_picker.save_cache()
     return items
 
@@ -89,7 +90,7 @@ def page(items, sprites=False):
 
     def disagrees(it):
         g = it.get('guess')
-        return (not it['known']) or wrong_type(it) or (g is not None and g[0][0] != it['species'])
+        return (not it['known']) or it.get('unread') or wrong_type(it) or (g is not None and g[0][0] != it['species'])
     items.sort(key=lambda i: (not disagrees(i), i['species']))
     cards = []
     for i, it in enumerate(items):
@@ -102,17 +103,20 @@ def page(items, sprites=False):
             warn += '<div class="w">the spot is %s-type, but %s is %s</div>' % (it['label'].upper(), html.escape(it['species']),
                                                                                '/'.join(types[it['species']]))
         lab = ('<div class="lb">spot type <b>%s</b></div>' % it['label'].upper()) if it.get('label') else ''
+        if it.get('unread'):     # its type cannot be checked: bad data, tossed
+            warn += '<div class="w">the type label cannot be read (cut off at the edge?): rejected, it cannot be checked</div>'
         badge = '<span class="b">library disagrees</span>' if disagrees(it) else ''
         old = ('<figure><img src="%s" class="ref"><figcaption>EXISTING &middot; library picture of %s</figcaption></figure>' % (
             ref, html.escape(it['species']))) if ref else \
             '<figure><div class="none">no library picture of %s yet</div><figcaption>EXISTING</figcaption></figure>' % html.escape(it['species'])
         cards.append(
-            '<div class="c" data-key="%s" data-sp="%s"><div class="t">%s %s</div>%s'
+            '<div class="c%s" data-key="%s" data-sp="%s"><div class="t">%s %s</div>%s'
             '<div class="p"><figure><img src="%s"><figcaption class="nw">NEW &middot; shared by a console</figcaption></figure>%s</div>'
             '<div class="g">%s%s</div><div class="pkw"><div class="pk" data-type="%s"></div><input type="hidden" class="re"></div>'
             '<div class="btns"><button class="k">Keep</button><button class="r" title="leave it out of the library">Reject (wrong or too blurry)</button>'
             '<span class="s"></span></div></div>' % (
-                html.escape(it['key'], True), html.escape(it['species'], True), html.escape(it['species']), badge, warn, b64(it['png']),
+                ' unread' if it.get('unread') else '', html.escape(it['key'], True), html.escape(it['species'], True),
+                html.escape(it['species']), badge, warn, b64(it['png']),
                 old, lab, html.escape(gtxt), html.escape(it.get('label') or '', True)))
     spr = '<script>window.PK_SPRITE=n=>"/sprite?sp="+encodeURIComponent(n)</script>' if sprites else ''
     return (PAGE.replace('@@CARDS@@', '\n'.join(cards)).replace('@@PICKER@@', sil_picker.picker_assets() + spr)
@@ -124,7 +128,7 @@ PAGE = '''<!doctype html><meta charset="utf-8"><title>Review silhouettes</title>
 .c{background:#2a2a34;border:3px solid #3a3a48;border-radius:8px;padding:8px;width:340px}
 .c.keep{border-color:#3fa66b}.c.rej{border-color:#c0392b}.c.rej .p{opacity:.4}
 .t{font-weight:700;font-size:16px}.b{font-size:12px;font-weight:600;color:#1b1b22;background:#e8a33d;border-radius:4px;padding:1px 6px;margin-left:6px}
-.w{color:#e8a33d}.p{display:flex;gap:6px;margin:6px 0}figure{margin:0;width:150px}
+.w{color:#e8a33d}.c.unread .btns button:disabled{opacity:.5;cursor:not-allowed}.p{display:flex;gap:6px;margin:6px 0}figure{margin:0;width:150px}
 .p img,.none{width:150px;height:150px;background:#000;display:block}.none{display:flex;align-items:center;justify-content:center;text-align:center;color:#888;font-size:12px}
 figcaption{font-size:11px;color:#aaa;margin-top:3px}figcaption.nw{color:#7fc4ff;font-weight:700}.p figure:first-child img{outline:2px solid #7fc4ff}
 .g{color:#aaa;min-height:18px}.lb{font-size:12px;color:#ccc}.pkw{margin:4px 0}
@@ -146,6 +150,8 @@ function show(c){const d=c.dataset.d||'',re=c.querySelector('.re').value.trim();
 function upd(){let k=0,r=0;cs.forEach(c=>{show(c);if(c.dataset.d==='keep')k++;if(c.dataset.d==='rej')r++});
  document.getElementById('n').textContent=k+' kept, '+r+' rejected, '+(cs.length-k-r)+' to decide'}
 cs.forEach(c=>{try{const v=JSON.parse(localStorage.getItem(K(c))||'{}');c.dataset.d=v.d||'';c.querySelector('.re').value=v.re||''}catch(e){}
+ if(c.classList.contains('unread')){c.dataset.d='rej';c.querySelector('.re').value='';c.querySelector('.k').disabled=true;c.querySelector('.r').disabled=true;
+  c.querySelector('.k').title='its type label cannot be read, so it cannot be checked';c.querySelector('.pkw').hidden=true;return}
  c.querySelector('.k').onclick=()=>{c.dataset.d=c.dataset.d==='keep'?'':'keep';save(c);upd()};
  c.querySelector('.r').onclick=()=>{c.dataset.d=c.dataset.d==='rej'?'':'rej';save(c);upd()};
  c.querySelector('.re').addEventListener('input',e=>{if(e.target.value)c.dataset.d='keep';save(c);upd()})});   // picking a name keeps it under that name

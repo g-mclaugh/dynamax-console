@@ -66,14 +66,25 @@ def save_cache():
             json.dump(_CACHE, fh)
 
 
+UNREADABLE = '-'      # cached: both reads tried, no type found (an old '' entry is read again)
+
+
+def _ocr_words(img):
+    import cv2
+    res, _ = _OCR(cv2.cvtColor(cv2.resize(img, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC), cv2.COLOR_GRAY2BGR))
+    return [re.sub(r'[^a-z]', '', t.lower()) for _, t, _ in res or []]
+
+
 def label_of(png):
-    """The spot's type ('ground') read off a library picture (png bytes; its label sits in the bottom third), or '' when unreadable.
+    """The spot's type ('ground') read off a library picture (png bytes; its label sits in the bottom third), or '' when it cannot
+    be read. A spot near the screen edge has its label cut off: then a second read pads the edge and takes a cut word whose first
+    3+ letters fit exactly one type ('elec' -> electric; 'da' could be dark or dragon, so it stays unreadable).
     Cached by sha1 in local/label_cache.json; call save_cache() after a batch."""
     global _OCR
     h = hashlib.sha1(png).hexdigest()
     c = _cache()
-    if h in c:
-        return c[h]
+    if c.get(h):
+        return '' if c[h] == UNREADABLE else c[h]
     got = ''
     try:
         import cv2
@@ -82,17 +93,27 @@ def label_of(png):
         if _OCR is None:
             from rapidocr_onnxruntime import RapidOCR
             _OCR = RapidOCR()
-        big = cv2.resize(g[g.shape[0] * 63 // 100:, :], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-        res, _ = _OCR(cv2.cvtColor(big, cv2.COLOR_GRAY2BGR))
-        for _, t, _ in res or []:
-            m = difflib.get_close_matches(re.sub(r'[^a-z]', '', t.lower()), TYPES18, 1, 0.7)
+        for w in _ocr_words(g[g.shape[0] * 63 // 100:, :]):
+            m = difflib.get_close_matches(w, TYPES18, 1, 0.7)
             if m:
                 got = m[0]
                 break
+        if not got:
+            band = cv2.copyMakeBorder(g[g.shape[0] * 55 // 100:, :], 12, 12, 12, 40, cv2.BORDER_REPLICATE)
+            for w in _ocr_words(band):
+                m = difflib.get_close_matches(w, TYPES18, 1, 0.7) or ([t for t in TYPES18 if t.startswith(w)] if len(w) >= 3 else [])
+                if len(m) == 1:
+                    got = m[0]
+                    break
     except Exception:
         return ''          # no OCR here (or a broken picture): not cached, so a later run can still read it
-    c[h] = got
+    c[h] = got or UNREADABLE
     return got
+
+
+def unreadable(png):
+    """True when both reads were tried on this picture and found no type (not when there was no OCR to try with)."""
+    return _cache().get(hashlib.sha1(png).hexdigest()) == UNREADABLE
 
 
 # ---------------------------------------------------------------- sprites (what each Pokemon really looks like)

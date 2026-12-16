@@ -73,7 +73,9 @@ def read_labels(items, log=print):
     if len(new) > 20:
         log('reading the type label on %d pictures (only the first time: cached)...' % len(new))
     for it in items:
-        it['label'] = sil_picker.label_of(open(it['png'], 'rb').read())
+        b = open(it['png'], 'rb').read()
+        it['label'] = sil_picker.label_of(b)
+        it['unread'] = sil_picker.unreadable(b)
     sil_picker.save_cache()
 
 
@@ -165,16 +167,18 @@ def analyse(log=print):
         lab, its = it['label'], types.get(it['sp'], [])
         if lab and its and lab not in its:
             tier, why = 2, 'the spot is %s-type, but %s is %s' % (lab.upper(), it['sp'], '/'.join(its)) + ('; ' + why if why else '')
+        if it['unread']:
+            tier, why = 2, 'the type label cannot be read (cut off at the edge?), so its type cannot be checked: remove it' + ('; ' + why if why else '')
         if steals[i] and tier < 2:
             tier = max(tier, 1)
             why = (why + '; ' if why else '') + 'makes %d other picture(s) look like %s' % (len(steals[i]), it['sp'])
         gap = (s_oth - s_own) if s_oth is not None and s_own is not None else 0.0
-        out.append(dict(rel=it['rel'], sp=it['sp'], sha=it['sha'], label=lab, rev=it['sha'] in rev, src=src.get(it['rel'], 'not committed yet'),
+        out.append(dict(rel=it['rel'], sp=it['sp'], sha=it['sha'], label=lab, unread=it['unread'], rev=it['sha'] in rev, src=src.get(it['rel'], 'not committed yet'),
                         own=None if s_own is None else round(s_own, 3), ownRel=None if j_own is None else items[j_own]['rel'],
                         oth=None if s_oth is None else round(s_oth, 3), othSp=None if j_oth is None else str(sps[j_oth]),
                         othRel=None if j_oth is None else items[j_oth]['rel'],
                         steals=[dict(rel=items[k]['rel'], sp=items[k]['sp'], s=round(float(M[k, i]), 3)) for k in steals[i]],
-                        tier=tier, why=why, gap=round(gap, 3) + 0.02 * len(steals[i]) + (1 if lab and its and lab not in its else 0)))
+                        tier=tier, why=why, gap=round(gap, 3) + 0.02 * len(steals[i]) + (1 if lab and its and lab not in its else 0) + (2 if it['unread'] else 0)))
     out.sort(key=lambda x: (-x['tier'], -x['gap'], x['rel']))
     right = sum(1 for x in out if x['own'] is not None and (x['oth'] is None or x['own'] >= x['oth']))
     tot = sum(1 for x in out if x['own'] is not None)
@@ -325,7 +329,7 @@ img.spr{background:#e9e9ef !important;image-rendering:auto;object-fit:contain}fi
 .c{box-sizing:border-box}.p figure{flex:0 0 150px}.btns button{font-size:14px;padding:4px 12px;background:#3a3a48;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}
 .c.rm .r{background:#c0392b;border-color:#c0392b}.re{flex:1;background:#15151b;color:#eee;border:1px solid #555;padding:4px}
 .st{font-weight:700;color:#aaa}.c.rm .st{color:#e5604f}.c.mv .st{color:#e8a33d}.c.rv{border-color:#3fa66b}.c.rv .st{color:#5fd38d}
-.c.rv .ok2{background:#3fa66b;border-color:#3fa66b}.c.rv .p{opacity:.75}#cm{font-size:14px;padding:5px 12px;cursor:pointer}
+.c.rv .ok2{background:#3fa66b;border-color:#3fa66b}.ok2:disabled{opacity:.45;cursor:not-allowed}.c.rv .p{opacity:.75}#cm{font-size:14px;padding:5px 12px;cursor:pointer}
 #bar{position:sticky;top:0;background:#1b1b22;padding:8px 0;z-index:5;border-bottom:1px solid #333;margin-bottom:10px}
 #bar input,#bar select{background:#15151b;color:#eee;border:1px solid #555;padding:4px;font-size:14px}
 #go{background:#3fa66b;color:#fff;border:0;border-radius:4px;font-weight:700;font-size:15px;padding:6px 14px;cursor:pointer}#go:disabled{background:#555;color:#bbb}
@@ -368,7 +372,8 @@ function card(x){const s=st[x.sha]||{};
 function dec(sha){const s=st[sha]||{};if(s.d==='rm')return null;const re=(s.re||'').trim();return re&&NAMES.has(re)?re:undefined}
 function show(c){const x=D.items.find(y=>y.sha===c.dataset.sha),s=st[x.sha]||{},d=dec(x.sha),re=(s.re||'').trim();
  const mv=typeof d==='string'&&d!==x.sp;c.classList.toggle('rm',d===null);c.classList.toggle('mv',mv);c.classList.toggle('rv',x.rev&&d!==null&&!mv);
- c.querySelector('.ok2').textContent=x.rev?'Looks right \u2713':'Looks right';
+ c.querySelector('.ok2').textContent=x.rev?'Looks right \u2713':'Looks right';const ok2=c.querySelector('.ok2');
+ ok2.disabled=x.unread&&!x.rev;if(x.unread)ok2.title='its type label cannot be read, so it cannot be checked';
  c.querySelector('.st').textContent=d===null?'remove':mv?'rename':x.rev?'looks right':'keep'}
 function upd(){let n=0;for(const x of D.items){const d=dec(x.sha);if(d===null||(d&&d!==x.sp))n++}
  document.getElementById('n').textContent=n?n+' change(s) to apply':'';document.getElementById('go').disabled=!n;
