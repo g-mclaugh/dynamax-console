@@ -4,6 +4,10 @@ Used by tools/silhouette_progress.py (README table) and the console's /api/progr
 """
 import json
 import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge'))
+from spots import canon  # noqa: E402  (a folder made before a rename counts under today's name)
 
 TIERS = [('none', 0, 0), ('few', 1, 2), ('some', 3, 5), ('plenty', 6, 10 ** 9)]
 
@@ -28,7 +32,7 @@ def count_dir(folder):
             d = os.path.join(folder, sp)
             if sp.startswith('_') or not os.path.isdir(d):
                 continue
-            out[sp] = len([f for f in os.listdir(d) if f.endswith('.png')])
+            out[canon(sp)] = out.get(canon(sp), 0) + len([f for f in os.listdir(d) if f.endswith('.png')])
     return out
 
 

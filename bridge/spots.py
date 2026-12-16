@@ -23,6 +23,16 @@ def _signal(img):
 
 # What the console learns while you play goes to local/silhouettes (never committed: .gitignore), NOT into bridge/silhouettes, which
 # is the library the repo ships. Keeping them apart means an update (git pull or a new ZIP) can never clash with your own files.
+# Pokemon the library knew under another name: folders and labels made before a rename (the shipped library, a player's local/, an
+# older console's exported zip) are read under the new name. Basculin's red-striped form had no form name until 2026-12-16.
+RENAMED = {'Basculin': 'Red-Striped Basculin'}
+
+
+def canon(name):
+    """The library's current name for a species folder or label key (see RENAMED)."""
+    return RENAMED.get(name, name)
+
+
 LOCAL_SIL = os.path.abspath(os.environ.get('DYNAMAX_LOCAL') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'local', 'silhouettes'))
 _DEFAULT = object()
 
@@ -288,12 +298,12 @@ def compare(spot, lib_pic):
     return float(cv2.matchTemplate(crop, np.ascontiguousarray(t[o:o + CORE, o:o + CORE]), cv2.TM_CCOEFF_NORMED).max()) - FALLBACK
 
 
-# Two forms with one silhouette: Basculin (red-striped) and Blue-Striped Basculin have the same body; only the fins differ. The red
+# Two forms with one silhouette: Red-Striped and Blue-Striped Basculin have the same body; only the fins differ. The red
 # one's side fins stick out nearly flat (spiky), the blue one's sweep up in a V (pointy). Outline matching cannot see that (2 of 6
 # right when the forms were compared with each other), but the fins' rise can: rise = how far the fin tips sit above where the fins
 # leave the body, per px out. Library, 2026-12-16: red .46/.48/.54, blue .68/.76/.91. Only 6 pictures, so it decides only when the
 # reading is clearly on one side (FORM_RED / FORM_BLUE), and only between these two.
-FORMS = ('Basculin', 'Blue-Striped Basculin')
+FORMS = ('Red-Striped Basculin', 'Blue-Striped Basculin')
 FORM_RED, FORM_BLUE = 0.58, 0.64
 
 
@@ -391,7 +401,7 @@ class Library:
         for root, skip in ((self.dir, False), (self.local, True)):
             if not root or not os.path.isdir(root):
                 continue
-            _merge_meta(self.meta, _load_json(os.path.join(root, 'types.json'), {}))
+            _merge_meta(self.meta, {canon(k): v for k, v in _load_json(os.path.join(root, 'types.json'), {}).items()})
             for sp in sorted(os.listdir(root)):
                 d = os.path.join(root, sp)
                 if os.path.isdir(d) and not sp.startswith('_'):
@@ -404,7 +414,7 @@ class Library:
                                 continue                  # the repo ships this one by now
                             p = cv2.imread(os.path.join(d, f), cv2.IMREAD_GRAYSCALE)
                             if p is not None and p.shape == (SIZE, SIZE):
-                                self.items.setdefault(sp, []).append(_from_png(p))
+                                self.items.setdefault(canon(sp), []).append(_from_png(p))
 
     def _near_duplicate(self, species, crop, cut=0.97):
         """The same spot seen again looks (nearly) the same: a picture this species already has adds nothing but matching time."""
@@ -430,6 +440,7 @@ class Library:
     def add(self, species, crop, label=None):
         self.refused = ''
         species = ''.join(ch for ch in species.strip() if ch.isalnum() or ch in " -'.").strip()
+        species = canon(species)
         if not species or not self.local:
             return False
         other = self.saved_as(crop, other_than=species)

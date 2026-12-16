@@ -25,6 +25,7 @@ SIL = os.path.join(ROOT, 'bridge', 'silhouettes')
 sys.path.insert(0, os.path.join(ROOT, 'v2'))
 sys.path.insert(0, os.path.join(ROOT, 'bridge'))
 import exporter  # noqa: E402
+from spots import canon  # noqa: E402
 
 
 def known_species():
@@ -59,7 +60,7 @@ def merge(zips, dry, decisions=None):
                 if not n.endswith('.png') or not n.startswith('silhouettes/'):
                     continue
                 parts = n.split('/')[1:]
-                sp, view = parts[0], len(parts) == 3 and parts[1] == '_views'
+                sp, view = canon(parts[0]), len(parts) == 3 and parts[1] == '_views'     # an older console's name: today's
                 if decisions is not None:
                     if view:        # views follow their species: kept when one of its silhouettes was confirmed under that name
                         if sp not in {v for v in decisions.values() if v}:
@@ -69,7 +70,7 @@ def merge(zips, dry, decisions=None):
                         if not want:
                             rejected += 1
                             continue
-                        sp = want
+                        sp = canon(want)
                 if sp not in names:
                     unknown.add(sp)
                     continue
@@ -94,7 +95,7 @@ def merge(zips, dry, decisions=None):
                         fh.write(data)
                 key = sp + (' (views)' if view else '')
                 added[key] = added.get(key, 0) + 1
-            for sp, labs in labels.items():
+            for sp, labs in ((canon(k), v) for k, v in labels.items()):
                 if sp in names and (decisions is None or sp in {v for v in decisions.values() if v}):
                     cur = meta.setdefault(sp, [])
                     cur.extend(l for l in labs if l not in cur)
