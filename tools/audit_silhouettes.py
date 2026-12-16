@@ -302,13 +302,15 @@ def commit(msg):
 
 PAGE = r'''<!doctype html><meta charset="utf-8"><title>Audit silhouettes</title>
 <style>body{font:14px system-ui;background:#1b1b22;color:#eee;margin:16px}.grid{display:flex;flex-wrap:wrap;gap:10px}
-.c{background:#2a2a34;border:3px solid #3a3a48;border-radius:8px;padding:8px;width:480px}.c.rm{border-color:#c0392b}.c.mv{border-color:#e8a33d}
+.c{background:#2a2a34;border:3px solid #3a3a48;border-radius:8px;padding:8px;width:496px}.c.rm{border-color:#c0392b}.c.mv{border-color:#e8a33d}
 .c.rm .p{opacity:.4}.t{font-weight:700;font-size:16px}.why{color:#e8a33d;font-size:13px;margin:2px 0}.src{color:#888;font-size:12px}
 .p{display:flex;gap:6px;margin:6px 0}figure{margin:0;width:150px}.p img{width:150px;height:150px;background:#000;display:block}
 img.spr{background:#e9e9ef !important;image-rendering:auto;object-fit:contain}figcaption{font-size:11px;color:#aaa;margin-top:3px}
 .me{outline:2px solid #7fc4ff}figcaption.nw{color:#7fc4ff;font-weight:700}.s{color:#ccc;font-size:13px}.bad{color:#e5604f}.ok{color:#5fd38d}
 .th{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0}.th img{width:56px;height:56px;background:#000;cursor:zoom-in}.th span{font-size:11px;color:#aaa;width:100%}
-.btns{display:flex;gap:6px;align-items:flex-start;margin-top:6px}.btns button{font-size:14px;padding:4px 12px;background:#3a3a48;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}
+.btns{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}.st{margin-left:auto}
+.pkrow{display:flex;gap:6px;align-items:flex-start;margin-top:6px}.pkl{font-size:12px;color:#aaa;padding-top:6px;white-space:nowrap}
+.c{box-sizing:border-box}.p figure{flex:0 0 150px}.btns button{font-size:14px;padding:4px 12px;background:#3a3a48;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}
 .c.rm .r{background:#c0392b;border-color:#c0392b}.re{flex:1;background:#15151b;color:#eee;border:1px solid #555;padding:4px}
 .st{font-weight:700;color:#aaa}.c.rm .st{color:#e5604f}.c.mv .st{color:#e8a33d}.c.rv{border-color:#3fa66b}.c.rv .st{color:#5fd38d}
 .c.rv .ok2{background:#3fa66b;border-color:#3fa66b}.c.rv .p{opacity:.75}#cm{font-size:14px;padding:5px 12px;cursor:pointer}
@@ -347,7 +349,8 @@ function card(x){const s=st[x.sha]||{};
   &middot; best other: ${esc(x.othSp)} ${x.oth} <img class="spr" src="${spr(x.othSp)}" style="width:40px;height:40px;vertical-align:middle;border-radius:4px"></div>
  ${sib.length?`<div class="th"><span>the other ${esc(x.sp)} pictures:</span>${sib.map(y=>`<img src="${img(y.rel)}" title="#${num(y.rel)}">`).join('')}</div>`:''}
  ${x.steals.length?`<div class="th"><span>pictures of other Pokemon that match this one best (it pulls them to ${esc(x.sp)}):</span>${x.steals.map(y=>`<img src="${img(y.rel)}" title="${esc(y.sp)} #${num(y.rel)} (${y.s})">`).join('')}</div>`:''}
- <div class="btns"><button class="ok2" title="checked: it is right (it leaves the to-check list)">Looks right</button><button class="r" title="take it out of the library">Remove (wrong or too blurry)</button><div class="pk" data-type="${x.label||''}"></div><input type="hidden" class="re" value="${esc(s.re||'')}"><span class="st"></span></div></div>`}
+ <div class="btns"><button class="ok2" title="checked: it is right (it leaves the to-check list)">Looks right</button><button class="r" title="take it out of the library">Remove (wrong or too blurry)</button><span class="st"></span></div>
+ <div class="pkrow"><span class="pkl">Wrong name?</span><div class="pk" data-type="${x.label||''}"></div><input type="hidden" class="re" value="${esc(s.re||'')}"></div></div>`}
 function dec(sha){const s=st[sha]||{};if(s.d==='rm')return null;const re=(s.re||'').trim();return re&&NAMES.has(re)?re:undefined}
 function show(c){const x=D.items.find(y=>y.sha===c.dataset.sha),s=st[x.sha]||{},d=dec(x.sha),re=(s.re||'').trim();
  const mv=typeof d==='string'&&d!==x.sp;c.classList.toggle('rm',d===null);c.classList.toggle('mv',mv);c.classList.toggle('rv',x.rev&&d!==null&&!mv);
