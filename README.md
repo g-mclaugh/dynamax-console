@@ -80,7 +80,7 @@ To stop, close the black window (or press Ctrl+C in it).
 - **Players**: names come from the draft. Tap a name to mark a real person or a CPU (the advice is different for each: CPUs never
   Dynamax and take caught Pokémon at random).
 - **Silhouettes**: each fight teaches the console what the Pokémon at that spot looks like on the map, so its guesses improve as you
-  play. **Name the silhouettes** opens a page to name the ones it could not work out.
+  play. **Send silhouettes & views** shares what it learnt (see below).
 
 ## Silhouette progress
 
@@ -110,17 +110,18 @@ Alolan Raichu (1), Alolan Sandslash (1), Audino (1), Barbaracle (1), Beheeyem (1
 
 <!-- silhouette-progress:end -->
 
-## Your silhouettes are shared automatically
+## Sharing your silhouettes
 
-Every console learns silhouettes on its own, and sharing them makes everyone's map guesses better. So the console sends the ones
-you have learnt (every 10 minutes while it runs) to a review queue on pokeutilities.com. Nothing to zip or upload. They only join
-the library after the maintainer has looked at them, and arrive in the next update.
+Every console learns silhouettes on its own, and sharing them makes everyone's map guesses better. When you are done playing (or
+whenever you like), press **Send silhouettes & views** on the control page: it sends everything your console learnt since the last
+send to a review queue on pokeutilities.com. Nothing is sent until you press it. They only join the library after the maintainer has
+looked at them, and arrive in the next update.
 
 What is sent: the silhouette pictures your console learnt and the Pokémon names, nothing else from your PC. That includes the spots
 you did not fight: at the end of a run each one goes under the library's best guess (or *Unknown*), marked *not fought*, for the
-maintainer to confirm or rename. Those are never used for matching on your PC. If you would rather not,
-untick **Send new silhouettes automatically** (beside *Export new silhouettes*). Offline or server down: it just tries again later.
-**Export new silhouettes** still makes a zip in `exports` (and opens a GitHub issue to attach it to) if you prefer to send them by hand.
+maintainer to confirm or rename, so there is nothing for you to name by hand. Those are never used for matching on your PC.
+Offline or server down: nothing is lost, press it again later.
+**Export new silhouettes** makes a zip in `exports` instead (and opens a GitHub issue to attach it to) if you prefer to send them by hand.
 
 To save space the console tidies up after itself: once the server has the extra views of a Pokémon it sent, it deletes its own
 copies (the named silhouettes it guesses with stay), and it keeps the map screenshots of only your last 10 runs (`bridge\map_frames`).

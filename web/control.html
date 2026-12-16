@@ -202,7 +202,7 @@
       <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
         <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
       </section>
-      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><label style="font-size:13px" title="New silhouettes are sent to the maintainer's review queue every 10 minutes; nothing else leaves your PC"><input type="checkbox" id="autoUp" checked> Send new silhouettes automatically</label> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <a href="/progress.html" target="_blank">Progress →</a> &nbsp; <a href="/pending" target="_blank">Name the silhouettes →</a></span></h3><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
+      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section>
     </div>
@@ -603,10 +603,10 @@ document.addEventListener('click', (e) => {
   else if ('r' in t.dataset) post({ row: t.dataset.r === '' ? null : +t.dataset.r });
   else if (t.id === 'newrun') { if (t.dataset.arm) { delete t.dataset.arm; t.textContent = 'New run'; post({ new_run: true }); } else { t.dataset.arm = 1; t.textContent = 'Tap again to clear'; setTimeout(() => { delete t.dataset.arm; t.textContent = 'New run'; }, 3000); } }
   else if (t.id === 'expBtn') exportSil();
+  else if (t.id === 'sendBtn') sendSil();
   else if (t.id === 'diagBtn') saveDiag();
   else if (t.id === 'scanBtn') { const b = $('lairBox'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; }
 });
-$('autoUp').onchange = async (e) => { await fetch('/api/autoupload', { method: 'POST', body: JSON.stringify({ on: e.target.checked }) }); expCount(); };
 $('me').onchange = (e) => post({ me: e.target.value || null });
 $('bossType').onchange = (e) => post({ boss_type: e.target.value || null });
 $('boss').onchange = (e) => post(e.target.value ? { boss: e.target.value, boss_unknown: false } : { boss: null });
@@ -618,9 +618,12 @@ async function expCount() {
     const n = (c.silhouettes || 0) + (c.views || 0);
     $('expBtn').textContent = n ? `Export new silhouettes (${c.silhouettes} + ${c.views} views)` : 'Export new silhouettes';
     $('expBtn').disabled = !n;
-    $('autoUp').checked = c.auto !== false;
-    const u = c.upload || {};
-    $('autoUp').title = u.error ? 'Last try failed (' + u.error + '); it will try again' : u.last ? `Last sent at ${u.last} (${u.sent} so far this session)` : 'Sends the silhouettes this console learnt to the maintainer for review, every 10 minutes';
+    const u = c.upload || {}, all = n + (c.unconfirmed || 0), sb = $('sendBtn');
+    if (!sb.dataset.busy) {
+      sb.textContent = all ? `Send silhouettes & views (${all})` : 'Send silhouettes & views';
+      sb.disabled = !all || u.busy;
+    }
+    sb.title = u.error ? 'Last try failed (' + u.error + '); press it again' : u.last ? `Last sent at ${u.last} (${u.sent} so far this session)` : "Sends the silhouettes and views this console learnt to the maintainer's review queue; nothing else leaves your PC";
   } catch (e) { /* older reader */ }
 }
 async function exportSil() {
@@ -636,6 +639,22 @@ async function exportSil() {
   expCount();
 }
 
+async function sendSil() {
+  const b = $('sendBtn'), box = $('expNote');
+  b.dataset.busy = 1; b.disabled = true; b.textContent = 'Sending…';
+  let r;
+  try { r = await (await fetch('/api/upload', { method: 'POST', body: '{}' })).json(); } catch (e) { r = { error: 'no connection to run2.py' }; }
+  delete b.dataset.busy;
+  box.style.display = 'block';
+  if (r.error) box.textContent = 'Sending failed: ' + r.error + '. Nothing was lost; press it again later.';
+  else if (!r.sent) box.textContent = 'Nothing new to send.';
+  else {
+    const s = r.sent;
+    box.textContent = `Sent ${s.silhouettes} silhouettes, ${s.views} views` + (s.unconfirmed ? ` and ${s.unconfirmed} spots not fought` : '') +
+      ` for review. Thank you!` + (s.error ? ` (Not everything went: ${s.error}; press it again.)` : '');
+  }
+  expCount();
+}
 async function saveDiag() {
   const box = $('expNote'); box.style.display = 'block'; box.textContent = 'Packing diagnostics…';
   const r = await (await fetch('/api/diagnostics', { method: 'POST', body: '{}' })).json();

@@ -1,8 +1,9 @@
 """
 Sharing silhouettes. The library in bridge/silhouettes/ ships with the repo; every player's console adds what it learns to local/silhouettes/ (not committed) as they play
-(each fight saves the silhouette of the spot it was fought at under the foe's name). "Export new silhouettes" on the console packs
-every silhouette that is not in the shipped library and was not exported before into one zip in exports/, to attach to a GitHub
-issue. The maintainer merges zips with tools/import_silhouettes.py.
+(each fight saves the silhouette of the spot it was fought at under the foe's name). "Send silhouettes & views" on the console uploads
+every silhouette that is not in the shipped library and was not sent before to the review queue on pokeutilities.com; "Export new
+silhouettes" packs the same into a zip in exports/ instead, to attach to a GitHub issue. The maintainer merges zips with
+tools/import_silhouettes.py.
 
 The shipped library is listed in bridge/silhouettes/manifest.json (sha1 of each png), so files the repo already has never go out.
 """
@@ -127,11 +128,6 @@ def mark_exported(exports_dir, hashes):
 
 
 UPLOAD_URL = 'https://pokeutilities.com/api/silhouettes/upload'
-
-
-def upload_enabled(local_dir):
-    """Automatic upload is on unless the player created local/no_upload (the control page's checkbox does that)."""
-    return not os.path.exists(os.path.join(local_dir, 'no_upload'))
 
 
 BATCH_BYTES = 2 * 1024 * 1024    # per upload: a 15 MB backlog in one request was refused (502) in front of the server

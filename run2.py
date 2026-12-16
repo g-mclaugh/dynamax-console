@@ -2687,7 +2687,7 @@ def start_web():
                     c = exporter.count(LOCAL_SIL, os.path.join(HERE, 'exports'), SHIPPED_SIL)
                 except Exception as e:
                     c = {'error': str(e)}
-                self._send(200, dict(c, issue=ISSUE_URL, auto=exporter.upload_enabled(LOCAL_DIR), upload=UPLOAD))
+                self._send(200, dict(c, issue=ISSUE_URL, upload=UPLOAD))
                 return
             if p == '/api/progress':
                 try:
@@ -2754,19 +2754,13 @@ def start_web():
                     self._send(200, dict(ok=True, made=r, issue=ISSUE_URL))
                 except Exception as e:
                     self._send(500, {'error': str(e)})
-            elif p == '/api/autoupload':
-                # the "send my new silhouettes automatically" checkbox
-                try:
-                    flag = os.path.join(LOCAL_DIR, 'no_upload')
-                    if json.loads(body).get('on'):
-                        if os.path.exists(flag):
-                            os.remove(flag)
-                    else:
-                        os.makedirs(LOCAL_DIR, exist_ok=True)
-                        open(flag, 'w').write('delete this file to send new silhouettes again\n')
-                    self._send(200, {'auto': exporter.upload_enabled(LOCAL_DIR)})
-                except Exception as e:
-                    self._send(500, {'error': str(e)})
+            elif p == '/api/upload':
+                # "Send silhouettes & views": everything new goes to the maintainer's review queue now (only when the player asks)
+                if A.replay:
+                    self._send(400, {'error': 'not in a replay'})
+                    return
+                r, code = send_silhouettes()
+                self._send(code, r)
             elif p == '/api/diagnostics':
                 # "Save diagnostics": a zip under 10 MB (log + the newest map's frames) to send when something went wrong
                 try:
@@ -2826,24 +2820,30 @@ def _quit(*_):
     os._exit(0)     # the camera, OCR and server threads can hold the process open on Windows; leave at once
 
 
-LOCAL_DIR = os.path.dirname(os.path.normpath(LOCAL_SIL))     # local/ (the opt-out file lives here)
-UPLOAD = dict(last=None, error=None, sent=0)
+UPLOAD = dict(last=None, error=None, sent=0, busy=False)
+UPLOAD_LOCK = threading.Lock()
 
 
-def upload_loop():
-    """New silhouettes go to the maintainer's review queue by themselves (every 10 min, the first try 2 min after start; they join the
-    library only after review). Off in replays, and when the player ticked "Don't send" (local/no_upload)."""
-    time.sleep(120)
-    while True:
-        try:
-            if exporter.upload_enabled(LOCAL_DIR) and not A.replay:
-                r = exporter.upload(LOCAL_SIL, os.path.join(HERE, 'exports'), VERSION, SHIPPED_SIL)
-                if r:
-                    UPLOAD.update(last=time.strftime('%H:%M'), error=r.get('error'), sent=UPLOAD['sent'] + r['silhouettes'])
-                    print('silhouettes sent for review: %d (%d views, %d of spots not fought)' % (r['silhouettes'], r['views'], r.get('unconfirmed', 0)))
-        except Exception as e:
-            UPLOAD['error'] = str(e)[:120]      # offline or server down: tried again next time
-        time.sleep(600)
+def send_silhouettes():
+    """The control page's "Send silhouettes & views" button: every silhouette and view not sent before goes to the maintainer's
+    review queue (they join the library only after review). Nothing leaves the PC unless the player presses it. Returns
+    (answer, HTTP status)."""
+    if not UPLOAD_LOCK.acquire(blocking=False):
+        return {'error': 'already sending'}, 409
+    UPLOAD['busy'] = True
+    try:
+        r = exporter.upload(LOCAL_SIL, os.path.join(HERE, 'exports'), VERSION, SHIPPED_SIL)
+        if not r:
+            return {'ok': True, 'sent': None}, 200
+        UPLOAD.update(last=time.strftime('%H:%M'), error=r.get('error'), sent=UPLOAD['sent'] + r['silhouettes'] + r['views'] + r.get('unconfirmed', 0))
+        print('silhouettes sent for review: %d (%d views, %d of spots not fought)' % (r['silhouettes'], r['views'], r.get('unconfirmed', 0)))
+        return {'ok': True, 'sent': r}, 200
+    except Exception as e:
+        UPLOAD['error'] = str(e)[:120]      # offline or server down: the player can press it again
+        return {'error': UPLOAD['error']}, 502
+    finally:
+        UPLOAD['busy'] = False
+        UPLOAD_LOCK.release()
 
 
 if __name__ == '__main__':
@@ -2862,7 +2862,6 @@ if __name__ == '__main__':
         except Exception as e:
             report('starting the room share', e)
     threading.Thread(target=watchdog, daemon=True).start()
-    threading.Thread(target=upload_loop, daemon=True).start()
     last, saved = None, -1
     try:
         while True:
