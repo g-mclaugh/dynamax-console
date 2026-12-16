@@ -10,7 +10,9 @@ Pokemon's pictures than its own species' others, or that makes other pictures lo
 the picture, the Pokemon it is named as, the closest other Pokemon's picture, and the commit that added it. Pick Remove or type
 another name, then "Apply": removed pictures are deleted from the library and their sha1 is listed in bridge/silhouettes/
 rejected.json (so a player's own copy is never matched with or uploaded again); renamed ones move to the other species. Then
-"Commit & push" sends it to main, as review.bat does.
+"Commit & push" sends it to main, as review.bat does. "Looks right" marks a picture you checked and found right: it is listed by
+sha1 in bridge/silhouettes/reviewed.json (committed, so it holds on every PC and stays with the picture through a rename) and
+"to check" no longer shows it.
 
 The scores are cached in local/audit_cache.npz (keyed by each picture's sha1), so only new or changed pictures are matched again.
 """
@@ -127,6 +129,7 @@ def analyse(log=print):
     M = matrix(items, log)
     sps = np.array([it['sp'] for it in items])
     src = added_by()
+    rev = reviewed()
     n = len(items)
     best = M.argmax(axis=1)                      # each picture's best match in the rest of the library
     steals = [[] for _ in range(n)]              # pictures whose best match is this one, though of another species
@@ -155,7 +158,7 @@ def analyse(log=print):
             tier = max(tier, 1)
             why = (why + '; ' if why else '') + 'makes %d other picture(s) look like %s' % (len(steals[i]), it['sp'])
         gap = s_oth - (s_own if s_own is not None else s_oth)
-        out.append(dict(rel=it['rel'], sp=it['sp'], sha=it['sha'], label=lab, src=src.get(it['rel'], 'not committed yet'),
+        out.append(dict(rel=it['rel'], sp=it['sp'], sha=it['sha'], label=lab, rev=it['sha'] in rev, src=src.get(it['rel'], 'not committed yet'),
                         own=None if s_own is None else round(s_own, 3), ownRel=None if j_own is None else items[j_own]['rel'],
                         oth=round(s_oth, 3), othSp=str(sps[j_oth]), othRel=items[j_oth]['rel'],
                         steals=[dict(rel=items[k]['rel'], sp=items[k]['sp'], s=round(float(M[k, i]), 3)) for k in steals[i]],
@@ -163,7 +166,48 @@ def analyse(log=print):
     out.sort(key=lambda x: (-x['tier'], -x['gap'], x['rel']))
     right = sum(1 for x in out if x['own'] is not None and x['own'] >= x['oth'])
     tot = sum(1 for x in out if x['own'] is not None)
-    return dict(items=out, right=right, tot=tot, species=sorted(set(sps.tolist())))
+    return dict(items=out, right=right, tot=tot, species=sorted(set(sps.tolist())), dirty=bool(library_changes()))
+
+
+# ---------------------------------------------------------------- "looks right" marks
+
+REVIEWED = os.path.join(SIL, 'reviewed.json')
+
+
+def reviewed():
+    try:
+        return set(json.load(open(REVIEWED, encoding='utf-8')).get('sha1', []))
+    except (OSError, ValueError):
+        return set()
+
+
+def save_reviewed(shas):
+    with open(REVIEWED, 'w', encoding='utf-8') as fh:
+        json.dump(dict(note='sha1 of library silhouettes the maintainer checked and found right (tools/audit_silhouettes.py, '
+                            '"Looks right"): the audit no longer lists them to check', sha1=sorted(shas)), fh, indent=0)
+
+
+def mark(sha, on):
+    """Mark (or unmark) one library picture as looks right; saved at once (committed with the next Commit & push)."""
+    have = {exporter.sha1(os.path.join(SIL, rel)) for _, rel in exporter.library_files(SIL, views=False)}
+    cur = reviewed()
+    if on and sha in have:
+        cur.add(sha)
+    else:
+        cur.discard(sha)
+    save_reviewed(cur)
+    return sha in cur
+
+
+def reviewed_change():
+    """(marked, unmarked) since the last commit, for the commit message."""
+    ok, out = run(['git', 'show', 'HEAD:bridge/silhouettes/reviewed.json'])
+    try:
+        old = set(json.loads(out.split('\n', 1)[1]).get('sha1', [])) if ok else set()
+    except (ValueError, IndexError):
+        old = set()
+    cur = reviewed()
+    return len(cur - old), len(old - cur)
 
 
 # ---------------------------------------------------------------- applying decisions
@@ -208,6 +252,9 @@ def apply(decisions):
             moved += 1
             logs.append('renamed %s -> %s' % (rel, new))
     if removed:
+        rv = reviewed()
+        if rv & bad:
+            save_reviewed(rv - bad)
         with open(rej_f, 'w', encoding='utf-8') as fh:
             json.dump(dict(note='sha1 of silhouettes taken out of the library as wrong (tools/audit_silhouettes.py): never matched '
                                 'with, imported or uploaded again', sha1=sorted(bad)), fh, indent=0)
@@ -263,7 +310,8 @@ img.spr{background:#e9e9ef !important;image-rendering:auto;object-fit:contain}fi
 .th{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0}.th img{width:56px;height:56px;background:#000;cursor:zoom-in}.th span{font-size:11px;color:#aaa;width:100%}
 .btns{display:flex;gap:6px;align-items:flex-start;margin-top:6px}.btns button{font-size:14px;padding:4px 12px;background:#3a3a48;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}
 .c.rm .r{background:#c0392b;border-color:#c0392b}.re{flex:1;background:#15151b;color:#eee;border:1px solid #555;padding:4px}
-.st{font-weight:700;color:#aaa}.c.rm .st{color:#e5604f}.c.mv .st{color:#e8a33d}
+.st{font-weight:700;color:#aaa}.c.rm .st{color:#e5604f}.c.mv .st{color:#e8a33d}.c.rv{border-color:#3fa66b}.c.rv .st{color:#5fd38d}
+.c.rv .ok2{background:#3fa66b;border-color:#3fa66b}.c.rv .p{opacity:.75}#cm{font-size:14px;padding:5px 12px;cursor:pointer}
 #bar{position:sticky;top:0;background:#1b1b22;padding:8px 0;z-index:5;border-bottom:1px solid #333;margin-bottom:10px}
 #bar input,#bar select{background:#15151b;color:#eee;border:1px solid #555;padding:4px;font-size:14px}
 #go{background:#3fa66b;color:#fff;border:0;border-radius:4px;font-weight:700;font-size:15px;padding:6px 14px;cursor:pointer}#go:disabled{background:#555;color:#bbb}
@@ -272,10 +320,13 @@ pre{background:#111118;border:1px solid #333;padding:10px;white-space:pre-wrap;f
 <div id="bar"><b>@@N@@ pictures in the library.</b> Matched against each other, @@RIGHT@@ of @@TOT@@ look most like their own
 species (the rest is not necessarily wrong: some Pokemon just look alike in the fog). Scores: 1 = the same picture.
 Look at the suspicious ones first, compare with the real Pokemon (light boxes), then <b>Remove</b> a wrong or too blurry picture, or pick the right name
-(the list starts with the Pokemon of the type printed on the picture; type to narrow it).
-<br><select id="f"><option value="1">suspicious only</option><option value="0">all pictures</option></select>
+(the list starts with the Pokemon of the type printed on the picture; type to narrow it). <b>Looks right</b> marks one you checked:
+it leaves "to check" for good (saved at once; Commit &amp; push shares it).
+<br><select id="f"><option value="1">to check (suspicious, not reviewed)</option><option value="2">looks right (reviewed)</option><option value="0">all pictures</option></select>
 <input id="q" placeholder="species, e.g. Rhydon"> <span id="cnt"></span>
-<button id="go" onclick="go()" disabled>Apply</button> <span id="n"></span></div>
+<button id="go" onclick="go()" disabled>Apply</button> <span id="n"></span>
+<button id="cm" onclick="commit('')" disabled title="commit what changed in the library (looks right marks, applied changes) and push it">Commit &amp; push</button> <span id="cs"></span> <span id="prog"></span>
+<pre id="clog" hidden></pre></div>
 @@PICKER@@<div class="grid" id="g"></div><div id="big" onclick="this.style.display='none'"><img></div>
 <div id="res" hidden style="position:fixed;inset:0;background:#1b1b22;overflow:auto;padding:24px;z-index:10"></div>
 <script>
@@ -296,18 +347,28 @@ function card(x){const s=st[x.sha]||{};
   &middot; best other: ${esc(x.othSp)} ${x.oth} <img class="spr" src="${spr(x.othSp)}" style="width:40px;height:40px;vertical-align:middle;border-radius:4px"></div>
  ${sib.length?`<div class="th"><span>the other ${esc(x.sp)} pictures:</span>${sib.map(y=>`<img src="${img(y.rel)}" title="#${num(y.rel)}">`).join('')}</div>`:''}
  ${x.steals.length?`<div class="th"><span>pictures of other Pokemon that match this one best (it pulls them to ${esc(x.sp)}):</span>${x.steals.map(y=>`<img src="${img(y.rel)}" title="${esc(y.sp)} #${num(y.rel)} (${y.s})">`).join('')}</div>`:''}
- <div class="btns"><button class="r" title="take it out of the library">Remove (wrong or too blurry)</button><div class="pk" data-type="${x.label||''}"></div><input type="hidden" class="re" value="${esc(s.re||'')}"><span class="st"></span></div></div>`}
+ <div class="btns"><button class="ok2" title="checked: it is right (it leaves the to-check list)">Looks right</button><button class="r" title="take it out of the library">Remove (wrong or too blurry)</button><div class="pk" data-type="${x.label||''}"></div><input type="hidden" class="re" value="${esc(s.re||'')}"><span class="st"></span></div></div>`}
 function dec(sha){const s=st[sha]||{};if(s.d==='rm')return null;const re=(s.re||'').trim();return re&&NAMES.has(re)?re:undefined}
 function show(c){const x=D.items.find(y=>y.sha===c.dataset.sha),s=st[x.sha]||{},d=dec(x.sha),re=(s.re||'').trim();
- c.classList.toggle('rm',d===null);c.classList.toggle('mv',typeof d==='string'&&d!==x.sp);
- c.querySelector('.st').textContent=d===null?'remove':(d&&d!==x.sp)?'rename':'keep'}
+ const mv=typeof d==='string'&&d!==x.sp;c.classList.toggle('rm',d===null);c.classList.toggle('mv',mv);c.classList.toggle('rv',x.rev&&d!==null&&!mv);
+ c.querySelector('.ok2').textContent=x.rev?'Looks right \u2713':'Looks right';
+ c.querySelector('.st').textContent=d===null?'remove':mv?'rename':x.rev?'looks right':'keep'}
 function upd(){let n=0;for(const x of D.items){const d=dec(x.sha);if(d===null||(d&&d!==x.sp))n++}
- document.getElementById('n').textContent=n?n+' change(s) to apply':'';document.getElementById('go').disabled=!n}
-function draw(){const f=document.getElementById('f').value==='1',q=document.getElementById('q').value.trim().toLowerCase();
- const xs=D.items.filter(x=>q?x.sp.toLowerCase().includes(q)||x.othSp.toLowerCase().includes(q):(!f||x.tier>0||st[x.sha]));
+ document.getElementById('n').textContent=n?n+' change(s) to apply':'';document.getElementById('go').disabled=!n;
+ const sus=D.items.filter(x=>x.tier>0),done=sus.filter(x=>x.rev).length;
+ document.getElementById('prog').textContent=done+' of '+sus.length+' suspicious pictures reviewed';
+ document.getElementById('cm').disabled=!D.dirty}
+function draw(){const f=document.getElementById('f').value,q=document.getElementById('q').value.trim().toLowerCase();
+ const pend=x=>{const d=dec(x.sha);return d===null||(d&&d!==x.sp)};
+ const xs=D.items.filter(x=>q?x.sp.toLowerCase().includes(q)||x.othSp.toLowerCase().includes(q):
+  f==='1'?(x.tier>0&&!x.rev)||pend(x):f==='2'?x.rev:true);
  document.getElementById('cnt').textContent=xs.length+' shown';const g=document.getElementById('g');g.innerHTML=xs.slice(0,150).map(card).join('');
  g.querySelectorAll('.c').forEach(c=>{const sha=c.dataset.sha;show(c);
   c.querySelector('.r').onclick=()=>{st[sha]=st[sha]||{};st[sha].d=st[sha].d==='rm'?'':'rm';save();show(c);upd()};
+  c.querySelector('.ok2').onclick=async()=>{const x=D.items.find(y=>y.sha===sha);
+   const r=await (await fetch('/reviewed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sha,on:!x.rev})})).json();
+   x.rev=r.on;D.dirty=r.dirty;if(x.rev&&st[sha]){delete st[sha];save();c.querySelector('.re').value='';c.querySelector('.re').dispatchEvent(new Event('input'))}
+   show(c);upd()};
   c.querySelector('.re').oninput=e=>{st[sha]=st[sha]||{};st[sha].re=e.target.value;save();show(c);upd()}});
  pkInit(g,spr);
  g.querySelectorAll('.p img:not(.spr),.th img').forEach(i=>i.onclick=()=>{const b=document.getElementById('big');b.querySelector('img').src=i.src;b.style.display='flex'})}
@@ -317,9 +378,10 @@ async function go(){const d={};for(const x of D.items){const v=dec(x.sha);if(v==
  const b=document.getElementById('go');b.disabled=true;b.textContent='applying...';
  const r=await (await fetch('/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})).json();
  if(r.ok)localStorage.removeItem('silaudit');const res=document.getElementById('res');res.hidden=false;res.innerHTML=r.html;window.scrollTo(0,0)}
-async function commit(){const b=document.getElementById('cm');b.disabled=true;document.getElementById('cs').textContent='working...';
- const r=await (await fetch('/commit',{method:'POST'})).json();const l=document.getElementById('clog');l.hidden=false;l.textContent=r.log;
- document.getElementById('cs').innerHTML=r.ok?(r.pushed?'<b class="ok">Pushed.</b> Players get this with their next update.':'<b class="ok">Committed</b> (not pushed: --no-push).'):'<b class="bad">Did not go through, see below.</b>';b.disabled=r.ok}
+async function commit(p){const b=document.getElementById(p+'cm');b.disabled=true;document.getElementById(p+'cs').textContent='working...';
+ const r=await (await fetch('/commit',{method:'POST'})).json();const l=document.getElementById(p+'clog');l.hidden=false;l.textContent=r.log;
+ document.getElementById(p+'cs').innerHTML=r.ok?(r.pushed?'<b class="ok">Pushed.</b> Players get this with their next update.':'<b class="ok">Committed</b> (not pushed: --no-push).'):'<b class="bad">Did not go through, see below.</b>';
+ b.disabled=r.ok;if(r.ok)D.dirty=false}
 draw();upd();
 </script>'''
 
@@ -329,15 +391,21 @@ def page(a):
             .replace('@@N@@', str(len(a['items']))).replace('@@RIGHT@@', str(a['right'])).replace('@@TOT@@', str(a['tot'])))
 
 
-LAST = {}
+LAST = dict(removed=0, moved=0)
+
+
+def commit_message():
+    ok, un = reviewed_change()
+    parts = ['%d removed' % LAST['removed'] if LAST['removed'] else '', '%d renamed' % LAST['moved'] if LAST['moved'] else '',
+             '%d marked looks right' % ok if ok else '', '%d unmarked' % un if un else '']
+    return 'Library audit: %s (%s)' % (', '.join(x for x in parts if x) or 'changes', datetime.date.today().isoformat())
 
 
 def result_html(ok, log, removed, moved):
-    LAST['msg'] = 'Library audit: %s (%s)' % (', '.join(x for x in ('%d removed' % removed if removed else '',
-                                                                   '%d renamed' % moved if moved else '') if x) or 'no change',
-                                             datetime.date.today().isoformat())
+    LAST['removed'] += removed
+    LAST['moved'] += moved
     head = '<h2 class="ok">Applied</h2>' if ok else '<h2 class="bad">Something went wrong</h2>'
-    cm = ('<p><button id="cm" onclick="commit()">Commit &amp; push to main</button> <span id="cs"></span></p><pre id="clog" hidden></pre>'
+    cm = ('<p><button id="rcm" onclick="commit(\'r\')">Commit &amp; push to main</button> <span id="rcs"></span></p><pre id="rclog" hidden></pre>'
           if library_changes() else '')
     return head + cm + '<p><a href="/" style="color:#7fc4ff">back to the audit</a> (matches again with the changed library)</p><pre>%s</pre>' % (
         log.replace('&', '&amp;').replace('<', '&lt;'))
@@ -376,8 +444,14 @@ class H(BaseHTTPRequestHandler):
                 ok, log, removed, moved = apply(json.loads(body))
                 return self.send(200, json.dumps(dict(ok=ok, html=result_html(ok, log, removed, moved))), 'application/json')
             if self.path == '/commit':
-                return self.send(200, json.dumps(commit(LAST.get('msg') or 'Library audit (%s)' % datetime.date.today().isoformat())),
-                                 'application/json')
+                r = commit(commit_message())
+                if r['ok']:
+                    LAST.update(removed=0, moved=0)
+                return self.send(200, json.dumps(r), 'application/json')
+            if self.path == '/reviewed':
+                q = json.loads(body)
+                on = mark(str(q.get('sha', '')), bool(q.get('on')))
+                return self.send(200, json.dumps(dict(on=on, dirty=bool(library_changes()))), 'application/json')
         self.send(404, 'not found', 'text/plain')
 
     def log_message(self, *a):

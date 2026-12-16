@@ -178,7 +178,9 @@ than its own species' others, the only picture of its species, or one that other
 picture, the real Pokémon it is named as, the closest other Pokémon's picture and the commit that added it. **Remove** a wrong or
 too blurry one, or pick the right name, then **Apply** and **Commit & push to main**. A removed picture's sha1 goes into `bridge/silhouettes/rejected.json`,
 so a player's own copy of it is never matched with, imported or uploaded again. The first run takes about half a minute; the scores
-are cached in `local\audit_cache.npz` after that.
+are cached in `local\audit_cache.npz` after that. **Looks right** marks a picture you checked and found right: it is listed in
+`bridge/silhouettes/reviewed.json` (shipped with the next Commit & push, so the mark holds on every PC and through a rename) and no
+longer shows under "to check"; the "looks right" filter shows them again, and the bar counts how many suspicious pictures are reviewed.
 
 On both pages a new name is picked from a list, never typed freely: it holds only the 226 rental Pokémon and starts filtered to
 the type printed on the picture (read with the console's OCR and cached in `local\label_cache.json`); type to narrow it, or switch
