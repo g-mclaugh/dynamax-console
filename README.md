@@ -184,8 +184,9 @@ longer shows under "to check"; the "looks right" filter shows them again, and th
 
 **How well the matcher names the library:** `python tools/bench_silhouettes.py` takes each picture out in turn and names it with
 the rest, the way the console does, and prints the right-first-guess rate of the current matcher next to the older one. The console
-lines a spot up by its type label (a Pokémon stands at the same place above its label every time) and compares only the area above it;
-a crop whose label cannot be found falls back to the older, slide-anywhere matching. Run it after changing `bridge/spots.py`.
+lines a spot up by its type label (a Pokémon stands at the same place above its label every time) and compares only the outlines
+above it, so the fog around a small Pokémon no longer drowns it; a crop whose label cannot be found falls back to the older,
+slide-anywhere matching. Run it after changing `bridge/spots.py`.
 
 On both pages a new name is picked from a list, never typed freely: it holds only the 226 rental Pokémon and starts filtered to
 the type printed on the picture (read with the console's OCR and cached in `local\label_cache.json`); type to narrow it, or switch

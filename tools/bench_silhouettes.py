@@ -5,7 +5,7 @@ named with the rest, the way the console names a spot (only Pokemon that can hav
 tools/sil_picker and cached in local/label_cache.json). Runs both matchers on the same pictures:
 
     old       the library picture's core slid anywhere in the new crop (before 2026-12-16)
-    anchored  the area above the type label, when both pictures show their label (else as old)
+    anchored  the outlines above the type label, when both pictures show their label (else as old)
 
     python tools/bench_silhouettes.py [--local] [--no-labels] [--show N]
 

@@ -199,16 +199,22 @@ def _from_png(p):
 # library (2026-12-16), its feet are ~18 px above the label's top and it stands ~15 px right of the label's left edge. Aligned on
 # the label, two crops of one Pokemon from different sightings sit within 3 px of each other 3 times in 4 (centroid: under 3 in 5).
 # So when both crops show their label, only the area above it is compared and the library picture is only allowed a small shift.
-# Leave-one-out on the library (tools/bench_silhouettes.py, 300 pictures, 2026-12-16): right first guess 54% -> 66% (top 3:
-# 74% -> 81%), and of the guesses that pass the console's "sure" bar (>= .78, .06 ahead) 97% are right instead of 81%. The window
-# and shifts below are the best of that run; a wider slide was worse every time (+-5/10 px: 61%).
+# What is compared is the outline, not the brightness: the x and y gradients of the crop (_edges). A silhouette has a sharp edge
+# and a bright inside; the fog around it is soft shading that differs every sighting and, compared as brightness, outweighed a
+# small Pokemon (two Eldegoss pictures scored .14 against each other). The gradients' signs keep which side is the bright inside.
+# Leave-one-out on the library (tools/bench_silhouettes.py, 300 pictures, 2026-12-16): right first guess 54% (centroid, brightness)
+# -> 66% (label, brightness) -> 89% (label, outline); top 3: 74% -> 81% -> 98%. The window must stop short of the label (its own
+# outline then swamps the Pokemon's: 80%), and a wider slide was worse every time.
 LABEL_TPL = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'label_template.png')   # 22 x 78, label top-left at (8, 6)
 _LT = {}
 UP, DOWN, LEFT, RIGHT = 80, 10, 30, 60   # the compared area: rows label_top-UP .. label_top-DOWN, cols label_left-LEFT .. +RIGHT
 SHIFT_Y, SHIFT_X = 2, 4                 # how far the library picture may slide from where the labels put it
 _PAD = 60
-FALLBACK = 0.13     # the centroid-only score runs this much higher (median of the right species: .80 vs .66): taken off, so a
-                    # spot without a label is held to the same bars and cannot outscore the label-matched pictures
+# The console's bars are set on the scores (run2.py "sure": >= .78 and .06 ahead; core/logic.js puts a species on the route at
+# >= .95). Outline correlations run lower than brightness ones, so they are mapped to CAL_A + CAL_B * r: on the leave-one-out run,
+# >= .78 is then right 98% of the time (139 of 142; brightness matching: 73 of 75) and >= .95 33 of 33.
+CAL_A, CAL_B = 0.406, 0.68
+FALLBACK = 0.17     # no label: the old centroid matching, its .95 (100% right on the same run) brought down to the .78 bar
 
 
 def label_anchor(crop):
@@ -228,7 +234,7 @@ def label_anchor(crop):
         ic = p[y + 8:y + 24, x + 8:x + 28]
         return ic.size and float((ic < 45).mean()) >= 0.10
 
-    for _ in range(5):
+    for _ in range(12):     # a pale label box scores below a few fog spots (Drakloak 02: .48): those fail the icon test
         _, s, _, (x, y) = cv2.minMaxLoc(m)
         if s < 0.45:
             return None
@@ -255,19 +261,29 @@ def _window(crop, anchor, sy=0, sx=0):
     return np.ascontiguousarray(g[y0:y0 + UP - DOWN + 2 * sy, x0:x0 + LEFT + RIGHT + 2 * sx])
 
 
+def _edges(crop):
+    """The crop's outlines: its x and y gradients (2 channels), lightly smoothed first."""
+    g = cv2.GaussianBlur(crop, (3, 3), 0)
+    return cv2.merge([cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)])
+
+
 def parts(crop):
-    """(crop, the area above its label slid SHIFT px each way or None, the same area unslid or None): what compare() takes, once a picture."""
+    """(crop, the outlines above its label slid SHIFT px each way or None, the same unslid or None): what compare() takes, made
+    once a picture."""
     a = label_anchor(crop)
-    return crop, (_window(crop, a, SHIFT_Y, SHIFT_X) if a else None), (_window(crop, a) if a else None)
+    if a is None:
+        return crop, None, None
+    e = _edges(crop)
+    return crop, _window(e, a, SHIFT_Y, SHIFT_X), _window(e, a)
 
 
 def compare(spot, lib_pic):
-    """How well library picture lib_pic matches spot (both as parts() gives them). Both show their type label: the area above
+    """How well library picture lib_pic matches spot (both as parts() gives them). Both show their type label: the outlines above
     their labels, slid a few px. Otherwise the library picture's core slid anywhere in the spot's crop, less FALLBACK."""
     crop, win, _ = spot
     t, _, tw = lib_pic
     if win is not None and tw is not None:
-        return float(cv2.matchTemplate(win, tw, cv2.TM_CCOEFF_NORMED).max())
+        return min(1.0, CAL_A + CAL_B * float(cv2.matchTemplate(win, tw, cv2.TM_CCOEFF_NORMED).max()))
     o = (SIZE - CORE) // 2
     return float(cv2.matchTemplate(crop, np.ascontiguousarray(t[o:o + CORE, o:o + CORE]), cv2.TM_CCOEFF_NORMED).max()) - FALLBACK
 

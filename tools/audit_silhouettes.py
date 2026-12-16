@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SIL = os.path.join(ROOT, 'bridge', 'silhouettes')
 CACHE = os.path.join(ROOT, 'local', 'audit_cache.npz')
-METHOD = 'label-anchored 1'     # how the cached scores were made: a cache made another way is scored again
+METHOD = 'label-anchored outlines 2'     # how the cached scores were made: a cache made another way is scored again
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, 'v2'))
 sys.path.insert(0, os.path.join(ROOT, 'bridge'))
