@@ -160,8 +160,8 @@ went wrong) and attach it to an issue, together with `diag\reader2_log.jsonl`.
 - `v2/`: screen detection (`screens.py`), the map's "group chose this path" glow (`glow.py`), silhouette export (`exporter.py`).
 - `bridge/`: the map reader (`lairmap.py` stitches the opening scroll and reads the lines and encounters), the silhouette library
   (`spots.py`, `silhouettes/`).
-- `web/`: the console page (`control.html`, `logic.js`) and the advisor (`advisor.js`, built from `src/` with `npm install` then
-  `npm run build`). `web/data.json` is the rental/boss data.
+- `web/`: the console page (`control.html`); `core/` is the advice logic shared with the site (`logic.js`, `data.json` the rental/boss data, `src/` the TypeScript advisor that builds `dist/advisor.js` with `npm install` then
+  `npm run build`).
 
 ### Maintainer: adding shared silhouettes
 

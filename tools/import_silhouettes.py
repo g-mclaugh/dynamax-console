@@ -28,7 +28,7 @@ import exporter  # noqa: E402
 
 
 def known_species():
-    d = json.load(open(os.path.join(ROOT, 'web', 'data.json'), encoding='utf-8'))
+    d = json.load(open(os.path.join(ROOT, 'core', 'data.json'), encoding='utf-8'))
     out = set()
     for m in d['rentals'] + d['bosses']:
         out.add(((m.get('form') or '') + ' ' + m['name']).strip())

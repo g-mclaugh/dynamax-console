@@ -1,4 +1,4 @@
-"""How complete the silhouette library is: pictures per Pokemon of the lair roster (the rentals in web/data.json).
+"""How complete the silhouette library is: pictures per Pokemon of the lair roster (the rentals in core/data.json).
 
 Used by tools/silhouette_progress.py (README table) and the console's /api/progress (the Silhouettes progress panel).
 """

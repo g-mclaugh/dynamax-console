@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, 'dynamax_adventures.json')
 if not os.path.exists(DATA):
-    DATA = os.path.join(HERE, '..', 'web', 'data.json')     # the console's copy (the same file)
+    DATA = os.path.join(HERE, '..', 'core', 'data.json')     # the console's copy (the same file)
 TYPES = ['NORMAL', 'FIRE', 'WATER', 'ELECTRIC', 'GRASS', 'ICE', 'FIGHTING', 'POISON', 'GROUND', 'FLYING', 'PSYCHIC',
          'BUG', 'ROCK', 'GHOST', 'DRAGON', 'DARK', 'STEEL', 'FAIRY']
 

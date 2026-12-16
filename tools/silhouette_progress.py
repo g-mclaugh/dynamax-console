@@ -18,7 +18,7 @@ START, END = '<!-- silhouette-progress:start -->', '<!-- silhouette-progress:end
 
 
 def block():
-    p = progress.progress(os.path.join(ROOT, 'web', 'data.json'), os.path.join(ROOT, 'bridge', 'silhouettes'))
+    p = progress.progress(os.path.join(ROOT, 'core', 'data.json'), os.path.join(ROOT, 'bridge', 'silhouettes'))
     s, rows = p['summary'], p['rows']
 
     def names(t):

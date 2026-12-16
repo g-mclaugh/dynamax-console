@@ -17,7 +17,7 @@ var DMX = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // src/entry.ts
+  // core/src/entry.ts
   var entry_exports = {};
   __export(entry_exports, {
     Advisor: () => Advisor,
@@ -26,7 +26,7 @@ var DMX = (() => {
     ROW_SIZES: () => ROW_SIZES
   });
 
-  // src/calc.ts
+  // core/src/calc.ts
   var AVG_IV = 15;
   var DYNAMAX_HP = 1.5;
   var FOE_HP = 4;
@@ -194,7 +194,7 @@ var DMX = (() => {
   var canSleep = (foe) => !SLEEP_IMMUNE.has(foe.ability);
   var multLabel = (m) => m === 0 ? "no effect" : m >= 4 ? "\xD74" : m >= 2 ? "\xD72" : m <= 0.25 ? "\xD7\xBC" : m <= 0.5 ? "\xD7\xBD" : "\xD71";
 
-  // src/items.ts
+  // core/src/items.ts
   var typeBoost = (name, type) => ({
     name,
     text: `boosts ${type}-type moves by 20%`,
@@ -273,13 +273,13 @@ var DMX = (() => {
     return it ? { ...it.apply(m), item: name } : m;
   }
 
-  // src/types.ts
+  // core/src/types.ts
   var HP_FRAC = { full: 1, green: 0.7, yellow: 0.35, red: 0.12, fainted: 0 };
   var LIVES = 4;
   var ROW_SIZES = [2, 4, 4, 1];
   var isFilled = (o) => !!(o.mon || o.type || o.event);
 
-  // src/advisor.ts
+  // core/src/advisor.ts
   var FIGHT_TURNS = 5;
   var BOSS_TURNS = 8;
   var WIPE_KEEP = { regular: 0.85, boss: 0.6 };

@@ -24,6 +24,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, 'web')
+CORE = os.path.join(HERE, 'core')   # the advice logic and data (shared with the site): logic.js, data.json, dist/advisor.js
 CONTROL = os.path.join(HERE, 'control.json')
 RUNFILE = os.path.join(HERE, 'run_state.json')   # the run so far, so a restart (capture card crash) carries on where it was
 sys.path.insert(0, os.path.join(HERE, 'v2'))
@@ -64,7 +65,7 @@ try:
 except Exception as _e:
     print('moving learnt silhouettes:', _e)
 
-DATA = os.path.join(WEB, 'data.json')
+DATA = os.path.join(CORE, 'data.json')
 VERSION = '1.0'
 # where players send their silhouettes (Export new silhouettes on the console): a new issue with the zip attached
 REPO_URL = 'https://github.com/g-mclaugh/dynamax-console'
@@ -1420,7 +1421,7 @@ class Run:
             return True
         return False
 
-    # the state the pages read (same shape as run.py's, so web/logic.js works unchanged) ------------------------------------
+    # the state the pages read (same shape as run.py's, so core/logic.js works unchanged) ------------------------------------
     def snapshot(self, bstate):
         v = self.view
         screen = KIND_TO_SCREEN.get(v['kind'], 'other')
@@ -2571,7 +2572,7 @@ def start_web():
             if p == '/api/progress':
                 try:
                     dirs = [SHIPPED_SIL] + ([LOCAL_SIL] if os.path.normpath(LOCAL_SIL) != os.path.normpath(SHIPPED_SIL) else [])
-                    self._send(200, progress_mod.progress(os.path.join(HERE, 'web', 'data.json'), *dirs))
+                    self._send(200, progress_mod.progress(DATA, *dirs))
                 except Exception as e:
                     self._send(500, {'error': str(e)})
                 return
@@ -2597,8 +2598,12 @@ def start_web():
                 self._send(200, open(lf, 'rb').read(), 'image/jpeg')
                 return
             name = {'/': 'control.html', '/overlay': 'overlay2.html', '/control': 'control.html'}.get(p, p.lstrip('/'))
+            # the page's own files are in web/; the shared advice logic is served from core/ under the same short names
             f = os.path.normpath(os.path.join(WEB, name))
             if not f.startswith(WEB) or not os.path.isfile(f):
+                f = {'advisor.js': os.path.join(CORE, 'dist', 'advisor.js'), 'logic.js': os.path.join(CORE, 'logic.js'),
+                     'data.json': os.path.join(CORE, 'data.json')}.get(name)
+            if not f or not os.path.isfile(f):
                 self._send(404, {'error': 'not found'})
                 return
             self._send(200, open(f, 'rb').read(), mimetypes.guess_type(f)[0] or 'application/octet-stream')
