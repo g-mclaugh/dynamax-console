@@ -92,6 +92,29 @@ def type_fit(g, typ):
     return [x for x in (g or []) if not NAME_TYPES.get(str(x.get('name', '')).lower()) or typ in NAME_TYPES[str(x.get('name', '')).lower()]]
 
 
+_COVER = dict(key=None, val={})
+
+
+def library_cover():
+    """{type: True} for every type whose rentals all have at least one silhouette in the library."""
+    st = BSTATE['state']
+    lib = getattr(st, 'lib', None)
+    if lib is None:
+        return {}
+    key = (len(lib.items), sum(len(v) for v in lib.items.values()))
+    if _COVER['key'] != key:
+        have = {k.lower() for k in lib.items}
+        miss = {}
+        for m in DEX.rentals:
+            ok = FULL_NAME[m['id']].lower() in have or m['name'].lower() in have
+            for t in m.get('types') or []:
+                miss.setdefault(t.lower(), False)
+                if not ok:
+                    miss[t.lower()] = True
+        _COVER.update(key=key, val={t: not bad for t, bad in miss.items()})
+    return _COVER['val']
+
+
 def _type_lists():
     """Datalists of rental names by type, and a script that gives each silhouette's box the list of its spot's type."""
     import html
@@ -1430,6 +1453,10 @@ class Run:
         if v['kind'] == 'map' and isinstance(rh, int) and 0 < rh <= 4:
             self.map_hearts = rh
             st['route']['hearts'] = self.hearts()
+        if isinstance(st['map'], dict) and isinstance(st['map'].get('lair'), dict):
+            # which types the silhouette library covers completely (a silhouette of every rental of that type): only then may a guess be
+            # trusted enough to put a Pokemon on the route (logic.js)
+            st['map'] = dict(st['map'], lair=dict(st['map']['lair'], cover=library_cover()))
         if isinstance(st['map'], dict):
             # the map reader keeps re-reading the rows each time the map shows, and a later, zoomed view can shift them (fight 1's
             # Normal path once showed as Fire): keep the first full read of this run (taken while the map is on screen)
