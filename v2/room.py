@@ -13,20 +13,32 @@ SHARED = {  # room key -> how to pull it out of run2's payload()
     'results': lambda p: p['state'].get('results'),
     'taken': lambda p: p['state'].get('taken'),
     'hearts': lambda p: (p['state'].get('route') or {}).get('hearts'),
+    # the map's paths and crossroads, and the party's names (draft order: the first player's side of the table)
+    'lair': lambda p: {k: v for k, v in ((p['state'].get('map') or {}).get('lair') or {}).items() if k in ('links', 'cross', 'events')} or None,
+    'names': lambda p: (p['state'].get('pick') or {}).get('players'),
+    # the fight in progress
+    'foe': lambda p: (p['state'].get('battle') or {}).get('foe'),
+    'foeHp': lambda p: (p['state'].get('battle') or {}).get('foe_hp'),
+    'turn': lambda p: (p['state'].get('fight') or {}).get('turn'),
+    'weather': lambda p: (p['state'].get('fight') or {}).get('weather'),
+    'terrain': lambda p: (p['state'].get('fight') or {}).get('terrain'),
+    'foeStatus': lambda p: (p['state'].get('fight') or {}).get('foe_status'),
+    'phase': lambda p: p['state'].get('phase'),
 }
 
 
 def player_slice(p):
     b = p['state'].get('battle') or {}
-    return {'me': b.get('me'), 'hp': b.get('hp'), 'hpmax': b.get('hpmax'), 'moves': b.get('moves'), 'party': p['state'].get('party')}
+    return {'me': b.get('me'), 'hp': b.get('hp'), 'hpmax': b.get('hpmax'), 'moves': b.get('moves'), 'party': p['state'].get('party'),
+            'dyn': (p['state'].get('fight') or {}).get('dynamax')}   # this player's own Dynamax state (ready / active)
 
 
 def split_code(text):
-    """'ABCDE-WXYZ' (the console code) -> ('ABCDE', 'WXYZ'). The 5-letter viewer code alone cannot write, so it is refused here."""
+    """'ABCDE-WXYZ2345' (the console code) -> ('ABCDE', 'WXYZ2345'). The 5-letter viewer code alone cannot write, so it is refused here."""
     t = (text or '').strip().upper().replace(' ', '')
     code, _, key = t.partition('-')
-    if len(code) != 5 or len(key) != 4:
-        raise ValueError('paste the console code (like ABCDE-WXYZ) from the console that started the room; the 5-letter code is only for viewing on the site')
+    if len(code) != 5 or len(key) != 8:
+        raise ValueError('paste the console code (like ABCDE-WXYZ2345) from the console that started the room; the 5-letter code is only for viewing on the site')
     return code, key
 
 

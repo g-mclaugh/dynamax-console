@@ -49,7 +49,7 @@ ap.add_argument('--replay', help='folder of frames (record.py) to play instead o
 ap.add_argument('--fps', type=float, default=2.0, help='replay speed in frames a second (record.py keeps one frame every 0.5 s)')
 ap.add_argument('--record', action='store_true', help='also save a frame when the screen changed, every 0.2 s in fights and 0.5 s elsewhere (recordings/<time>/)')
 ap.add_argument('--resume', nargs='?', const=True, help='with --record: carry on in an earlier recording folder (the newest if no name is given)')
-ap.add_argument('--room', help='share this console\'s reads with a Dynamax room: the console code (ABCDE-WXYZ) from the console that started it, or --room-new')
+ap.add_argument('--room', help='share this console\'s reads with a Dynamax room: the console code (ABCDE-WXYZ2345) from the console that started it, or --room-new')
 ap.add_argument('--room-new', action='store_true', help='start a new room and print its code')
 ap.add_argument('--room-slot', type=int, default=0, choices=range(4), help='which player you are in the room, 0-3 (each player of the party uses their own)')
 ap.add_argument('--room-url', default='https://pokeutilities.com', help='where the rooms service is')
