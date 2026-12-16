@@ -167,8 +167,8 @@ went wrong) and attach it to an issue, together with `diag\reader2_log.jsonl`.
 
 ### Maintainer: adding shared silhouettes
 
-**Double-click `review.bat`.** It opens a page that downloads the review queue (the first time it asks for the admin token from
-`/opt/poke-utilities/silhouettes/admin-token` on the server and keeps it in `local\admin-token`), shows every new silhouette to
+**Double-click `review.bat`.** It opens a page that downloads the review queue (with the admin token from the `DYNAMAX_ADMIN_TOKEN` environment variable, or, without
+one, it asks once for the token in `/opt/poke-utilities/silhouettes/admin-token` on the server and keeps it in `local\admin-token`), shows every new silhouette to
 Keep, Reject or rename, and then **Finish review** imports what you kept, takes the reviewed zips off the server queue, refreshes the
 progress table below and runs the library self-check. **Commit & push to main** ships it. Close the black window when you are done.
 

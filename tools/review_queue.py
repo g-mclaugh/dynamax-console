@@ -5,7 +5,8 @@ Maintainer: the whole silhouette review in one page (double-click review.bat).
     python tools/review_queue.py
 
 Opens a page on this PC that:
-  1. downloads the review queue from pokeutilities.com (asks once for the admin token and keeps it in local/admin-token),
+  1. downloads the review queue from pokeutilities.com (with the DYNAMAX_ADMIN_TOKEN environment variable; without one it
+     asks once for the admin token and keeps it in local/admin-token),
   2. shows the review cards (Keep / Reject / rename each one),
   3. "Finish review": imports what you kept, takes the reviewed zips off the server queue, refreshes the README progress table
      and runs the library self-check,
@@ -43,9 +44,25 @@ button{font-size:15px;padding:6px 14px;cursor:pointer}input{font-size:15px;paddi
 h2{margin-top:0}</style>'''
 
 
+def env_token():
+    """DYNAMAX_ADMIN_TOKEN from this process, or else as stored for the Windows user (setx / System Properties), which a
+    window opened before it was set does not see."""
+    t = os.environ.get('DYNAMAX_ADMIN_TOKEN', '').strip()
+    if t or os.name != 'nt':
+        return t
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as k:
+            return str(winreg.QueryValueEx(k, 'DYNAMAX_ADMIN_TOKEN')[0]).strip()
+    except OSError:
+        return ''
+
+
 def token():
-    if os.environ.get('DYNAMAX_ADMIN_TOKEN'):
-        return os.environ['DYNAMAX_ADMIN_TOKEN'].strip()
+    """The admin token: the DYNAMAX_ADMIN_TOKEN environment variable when set, else the one pasted on the page (local/admin-token)."""
+    t = env_token()
+    if t:
+        return t
     try:
         return open(TOKEN_F, encoding='utf-8').read().strip()
     except OSError:
@@ -126,6 +143,11 @@ def review_page():
     ok, log = tool('fetch_silhouettes.py', *fetch_args(), env_token=True)
     if not ok:
         bad = '401' in log or '403' in log
+        if bad and env_token():
+            return page('Review queue', '<h2 class="bad">The server refused the admin token</h2><p>It comes from the '
+                        '<code>DYNAMAX_ADMIN_TOKEN</code> environment variable (%s). Update the variable with the token in '
+                        '<code>/opt/poke-utilities/silhouettes/admin-token</code> on the server, then close the black window and '
+                        'start review.bat again.</p>' % html.escape(log.splitlines()[-1]))
         if bad:
             return token_page('<p class="bad">The server refused the saved token (%s). Paste it again.</p>' % html.escape(log.splitlines()[-1]))
         return page('Review queue', '<h2 class="bad">Could not download the queue</h2><pre>%s</pre><p>Reload this page to try again.</p>' %
