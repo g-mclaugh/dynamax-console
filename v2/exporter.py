@@ -140,10 +140,32 @@ def batches(sil_dir, new, max_bytes=BATCH_BYTES):
     return out
 
 
+def drop_views(sil_dir, items):
+    """Delete the views among `items` (pending() entries) once the review queue has them: they are training material for the
+    maintainer, never used for matching on this PC, so after an accepted upload the local copy only takes space. Named
+    silhouettes stay (the console matches with them; spots.prune_local drops them once an update ships them)."""
+    gone = 0
+    for _, rel, _ in items:
+        if '/_views/' not in rel:
+            continue
+        try:
+            os.remove(os.path.join(sil_dir, rel))
+            gone += 1
+        except OSError:
+            pass
+    for sp in {x[0] for x in items}:
+        try:
+            os.rmdir(os.path.join(sil_dir, sp, '_views'))     # only if now empty
+        except OSError:
+            pass
+    return gone
+
+
 def upload(sil_dir, exports_dir, version='', shipped_dir=None, url=UPLOAD_URL, min_new=1, max_bytes=BATCH_BYTES):
     """Send everything pending to the maintainer's review queue (nothing goes into the library until it is reviewed there), in
     zips of about max_bytes each. Each zip is an "Export new silhouettes" zip of its part; exported.json is updated after each
-    one the server accepted, so after a failure (offline, server down) only the rest is tried again next time. Returns the counts
+    one the server accepted, so after a failure (offline, server down) only the rest is tried again next time; the views in an
+    accepted part are then deleted here (drop_views). Returns the counts
     sent (with 'error' when a later part failed), None when there was too little new, or raises when no part got through."""
     new = pending(sil_dir, exports_dir, shipped_dir)
     if len(new) < min_new:
@@ -163,6 +185,7 @@ def upload(sil_dir, exports_dir, version='', shipped_dir=None, url=UPLOAD_URL, m
                         raise RuntimeError('server answered %s' % resp.status)
                 mark_exported(exports_dir, r['hashes'])
                 sent.extend(part)
+                drop_views(sil_dir, part)
             finally:
                 try:
                     os.remove(r['path'])      # the zip was only a carrier; the manual export keeps its own

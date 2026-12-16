@@ -649,6 +649,22 @@ class Unknown:
                     pass
 
 
+def prune_runs(folder, keep=10, current=None):
+    """Delete all but the newest `keep` run_* folders of map frames (about 25 MB each; only the newest is ever read again: by the
+    console's map, Save diagnostics and tools/check_lairmap.py). `current` is never deleted. Returns how many went."""
+    if not keep or keep < 1 or not folder or not os.path.isdir(folder):
+        return 0
+    import shutil
+    runs = sorted((d for d in glob.glob(os.path.join(folder, 'run_*')) if os.path.isdir(d)), key=os.path.getmtime)
+    gone = 0
+    for d in runs[:-keep]:
+        if current and os.path.normcase(os.path.abspath(d)) == os.path.normcase(os.path.abspath(current)):
+            continue
+        shutil.rmtree(d, ignore_errors=True)
+        gone += not os.path.exists(d)
+    return gone
+
+
 def serve(state, host, port):
     class H(BaseHTTPRequestHandler):
         def _send(self, code, body):
@@ -727,6 +743,7 @@ def main():
     ap.add_argument('--frames', help='folder of screenshots to read instead of OBS (for testing)')
     ap.add_argument('--data', default=DATA)
     ap.add_argument('--map-frames', default=os.path.join(HERE, 'map_frames'), help='folder where frames of the map screen are saved, one subfolder per run (as fast as capture allows for the opening scroll, up to 400 a run; empty = off)')
+    ap.add_argument('--keep-runs', type=int, default=10, help='map-frame run folders to keep; older ones are deleted when a new run starts (0 = keep all)')
     ap.add_argument('--unknown', default=os.path.join(HERE, 'unknown_frames'), help='folder where frames of unrecognised screens are saved (empty = off)')
     a = ap.parse_args()
     import cv2
@@ -1010,6 +1027,12 @@ def main():
                 if mapsave['run'] is None:  # first map frame of a new run: its own folder, so runs never mix
                     mapsave['run'] = os.path.join(mapsave['dir'], time.strftime('run_%H%M%S'))
                     os.makedirs(mapsave['run'], exist_ok=True)
+                    try:
+                        gone = prune_runs(mapsave['dir'], a.keep_runs, current=mapsave['run'])
+                        if gone:
+                            print('deleted %d old map-frame runs (keeping the newest %d)' % (gone, a.keep_runs))
+                    except Exception as e:
+                        print('old map frames:', e)
                     mapsave['n'], mapsave['t0'] = 0, now
                     odo.reset()
                     scr.update(fast=True, key_y=None, save_y=None, save_t=0.0, post=0, reset_done=False, t0=now)

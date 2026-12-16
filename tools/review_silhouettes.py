@@ -134,9 +134,10 @@ cs.forEach(c=>{try{const v=JSON.parse(localStorage.getItem(K(c))||'{}');c.datase
  c.querySelector('.k').onclick=()=>{c.dataset.d=c.dataset.d==='keep'?'':'keep';save(c);upd()};
  c.querySelector('.r').onclick=()=>{c.dataset.d=c.dataset.d==='rej'?'':'rej';save(c);upd()};
  c.querySelector('.re').addEventListener('input',()=>{save(c);upd()})});
+function decisions(){const d={};cs.forEach(c=>{if(c.dataset.d==='rej')d[c.dataset.key]=null;else if(c.dataset.d==='keep')d[c.dataset.key]=c.querySelector('.re').value.trim()||c.dataset.sp});return d}
 function dl(){const open=cs.filter(c=>!c.dataset.d).length;
  if(open&&!confirm(open+' card(s) are not decided yet; they will be left out of the import. Download anyway?'))return;
- const d={};cs.forEach(c=>{if(c.dataset.d==='rej')d[c.dataset.key]=null;else if(c.dataset.d==='keep')d[c.dataset.key]=c.querySelector('.re').value.trim()||c.dataset.sp});
+ const d=decisions();
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='decisions.json';a.click()}
 upd();
 </script>'''
