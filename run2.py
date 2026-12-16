@@ -1931,6 +1931,9 @@ class Reader2:
         return False
 
 
+GUESS_MIN, GUESS_LEAD = 0.60, 0.06     # the battle log names the silhouette's best match only above these (see teach)
+
+
 def teach(n, foe, attempt=0):
     """After fight n starts, the foe tells which spot of map row n-1 was taken (its type, reachable from the last spot). That spot's
     silhouette is then saved under the foe's name (the library learns from every run on its own), and if the library had guessed another
@@ -1980,12 +1983,19 @@ def teach(n, foe, attempt=0):
         top = g[0] if g else None
         name = FULL_NAME[foe]
         sure = bool(top and top['score'] >= 0.78 and (len(g) < 2 or top['score'] - g[1]['score'] >= 0.06))
+        lead = top['score'] - g[1]['score'] if top and len(g) >= 2 else 1.0
+        # a Pokemon the library has no silhouette of still gets a best match: a lukewarm one with no clear winner (leave-one-species-
+        # out, 2026-12-16: median .57, .03 ahead; a right guess .80, .21 ahead). Below the bar it is "no guess", not a wrong name:
+        # 86% of missing Pokemon fall below it, 92% of right guesses stay above.
+        guessed = bool(top and top['score'] >= GUESS_MIN and lead >= GUESS_LEAD)
         ok = None
-        if top:
+        if guessed:
             gn = str(top['name']).lower()
             ok = gn in (name.lower(), mon['name'].lower())
-        chk = dict(fight=n, spot='%d%s' % (n, 'ABCD'[k]), foe=name, guess=top['name'] if top else None,
-                   score=top['score'] if top else None, sure=sure, ok=ok, saved=False)
+        chk = dict(fight=n, spot='%d%s' % (n, 'ABCD'[k]), foe=name, guess=top['name'] if guessed else None,
+                   score=top['score'] if guessed else None, sure=sure, ok=ok, saved=False)
+        if top and not guessed:
+            chk['best'], chk['best_score'] = top['name'], top['score']     # for the log: what it would have said
         st = BSTATE['state']
         if st is not None and getattr(st, 'label', None):
             chk['saved'] = bool(st.label(f, k, name))
