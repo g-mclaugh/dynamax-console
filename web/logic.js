@@ -41,6 +41,9 @@ function buildStages(s, ctl) {
   if (L && L.spots) L.spots.forEach((row, f) => (row || []).forEach((g, k) => {
     const o = stages[f] && stages[f].options[k];
     if (!o || !g || !g.length) return;
+    // drop the species that cannot stand at a spot of this type (the silhouette match alone ignores the label)
+    g = g.filter((x) => { const ids = DMX_NAMES[lc(x.name)] || []; return !o.type || !ids.length || ids.some((id) => { const mm = advisor && advisor.mon(id); return !mm || mm.types.map(lc).includes(o.type); }); });
+    if (!g.length) return;
     const top = g[0], second = g[1];
     if (top.score >= 0.78 && (!second || top.score - second.score >= 0.06)) {
       const m = (DMX_NAMES[lc(top.name)] || []).find((id) => { const mm = advisor && advisor.mon(id); return !o.type || !mm || mm.types.map(lc).includes(o.type); });

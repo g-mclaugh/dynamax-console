@@ -77,6 +77,21 @@ NAME_OF = {m['id']: m['name'] for m in DEX.rentals + DEX.bosses}
 FULL_NAME = {m['id']: ((m.get('form') or '') + ' ' + m['name']).strip() for m in DEX.rentals + DEX.bosses}
 
 
+NAME_TYPES = {}
+for _m in DEX.rentals + DEX.bosses:
+    for _n in (FULL_NAME[_m['id']], _m['name']):
+        NAME_TYPES.setdefault(_n.lower(), set()).update(t.lower() for t in _m.get('types') or [])
+
+
+def type_fit(g, typ):
+    """A spot's guesses without the Pokemon that cannot stand there: the spot's type (read off the map) must be one of theirs.
+    Names the dex does not know are kept."""
+    if not typ:
+        return list(g or [])
+    typ = str(typ).lower()
+    return [x for x in (g or []) if not NAME_TYPES.get(str(x.get('name', '')).lower()) or typ in NAME_TYPES[str(x.get('name', '')).lower()]]
+
+
 def _type_lists():
     """Datalists of rental names by type, and a script that gives each silhouette's box the list of its spot's type."""
     import html
@@ -1130,6 +1145,9 @@ class Run:
         try:
             lair = ((bridge_snapshot() or {}).get('map') or {}).get('lair') or {}
             g = (lair.get('spots') or [])[f][k] or []
+            rows = RUN.map_rows       # a plain read: the caller may hold RUN.lock
+            if rows and len(rows) > f and rows[f] and k < len(rows[f]):
+                g = type_fit(g, rows[f][k].get('type'))
         except (IndexError, TypeError):
             return None
         best = {}
@@ -1925,6 +1943,7 @@ def teach(n, foe, attempt=0):
         k = cands[0]
         spots = lair.get('spots') or []
         g = spots[f][k] if len(spots) > f and spots[f] and k < len(spots[f]) and spots[f][k] else []
+        g = type_fit(g, rows[f][k].get('type'))
         top = g[0] if g else None
         name = FULL_NAME[foe]
         sure = bool(top and top['score'] >= 0.78 and (len(g) < 2 or top['score'] - g[1]['score'] >= 0.06))
