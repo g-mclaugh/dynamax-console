@@ -1,0 +1,11 @@
+{
+"note": "sha1 of silhouettes taken out of the library as wrong (tools/audit_silhouettes.py): never matched with, imported or uploaded again",
+"sha1": [
+"1d904179936f5f56848b8c0e4057bbd2c728271b",
+"3e6d4a6f2c6ea62512ca81e5d5f4a2f80b336d3c",
+"44dd1a9f81f23965f21d37c1598ce281a3a5da1d",
+"46d6958917ab6a33fff0ca4a9c51f0eb7690c133",
+"4cb245f1ad4db622bac1d08859ec209660b354c2",
+"b13380845c3286e562eea1ad8ceb7b734338cebe"
+]
+}
