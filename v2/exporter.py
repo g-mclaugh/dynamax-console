@@ -49,6 +49,7 @@ def _load(path, default):
 def pending(sil_dir, exports_dir, shipped_dir=None):
     """The silhouettes an export would send: not shipped with the repo, not exported before."""
     shipped = set(_load(os.path.join(shipped_dir or sil_dir, 'manifest.json'), {}).get('sha1', []))
+    shipped |= set(_load(os.path.join(shipped_dir or sil_dir, 'rejected.json'), {}).get('sha1', []))    # taken out as wrong: never again
     sent = set(_load(os.path.join(exports_dir, 'exported.json'), []))
     out = []
     if not os.path.isdir(sil_dir):

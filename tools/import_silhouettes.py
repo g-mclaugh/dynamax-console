@@ -36,8 +36,16 @@ def known_species():
     return out
 
 
+def rejected_sha1():
+    """Pictures taken out of the library as wrong (tools/audit_silhouettes.py): never imported again."""
+    try:
+        return set(json.load(open(os.path.join(SIL, 'rejected.json'), encoding='utf-8')).get('sha1', []))
+    except (OSError, ValueError):
+        return set()
+
+
 def merge(zips, dry, decisions=None):
-    have = {exporter.sha1(os.path.join(SIL, rel)) for _, rel in exporter.library_files(SIL)}
+    have = {exporter.sha1(os.path.join(SIL, rel)) for _, rel in exporter.library_files(SIL)} | rejected_sha1()
     names = known_species()
     meta_f = os.path.join(SIL, 'types.json')
     meta = json.load(open(meta_f)) if os.path.exists(meta_f) else {}

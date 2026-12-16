@@ -172,6 +172,14 @@ one, it asks once for the token in `/opt/poke-utilities/silhouettes/admin-token`
 Keep, Reject or rename, and then **Finish review** imports what you kept, takes the reviewed zips off the server queue, refreshes the
 progress table below and runs the library self-check. **Commit & push to main** ships it. Close the black window when you are done.
 
+**To check the silhouettes already in the library, double-click `audit.bat`.** It matches every library picture against all the others,
+the way the console matches a spot, and shows the suspicious ones first: a picture that looks more like another Pokémon's pictures
+than its own species' others, the only picture of its species, or one that other Pokémon's pictures match best. Each card shows the
+picture, the real Pokémon it is named as, the closest other Pokémon's picture and the commit that added it. **Remove** a wrong one or
+type the right name, then **Apply** and **Commit & push to main**. A removed picture's sha1 goes into `bridge/silhouettes/rejected.json`,
+so a player's own copy of it is never matched with, imported or uploaded again. The first run takes about half a minute; the scores
+are cached in `local\audit_cache.npz` after that.
+
 The same steps by hand, e.g. for a zip attached to a GitHub issue:
 
     .venv\Scripts\python tools\import_silhouettes.py C:\path\to\silhouettes_....zip     # add --dry-run to preview

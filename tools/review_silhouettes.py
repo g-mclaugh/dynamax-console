@@ -26,11 +26,11 @@ SIL = os.path.join(ROOT, 'bridge', 'silhouettes')
 sys.path.insert(0, os.path.join(ROOT, 'v2'))
 sys.path.insert(0, os.path.join(ROOT, 'bridge'))
 import exporter  # noqa: E402
-from import_silhouettes import known_species  # noqa: E402
+from import_silhouettes import known_species, rejected_sha1  # noqa: E402
 
 
 def collect(zips):
-    have = {exporter.sha1(os.path.join(SIL, rel)) for _, rel in exporter.library_files(SIL)}
+    have = {exporter.sha1(os.path.join(SIL, rel)) for _, rel in exporter.library_files(SIL)} | rejected_sha1()
     names = known_species()
     items, seen = [], set()
     for zp in zips:

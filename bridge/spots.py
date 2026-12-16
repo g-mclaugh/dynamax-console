@@ -47,6 +47,16 @@ def _load_json(path, default):
         return default
 
 
+REJECTED = 'rejected.json'
+
+
+def rejected(shipped=None):
+    """sha1 of the silhouettes the maintainer took out of the library as wrong (tools/audit_silhouettes.py, bridge/silhouettes/
+    rejected.json). A copy a player learnt keeps that sha1, so it is never matched with, kept in local/ or uploaded again."""
+    shipped = shipped or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'silhouettes')
+    return set(_load_json(os.path.join(shipped, REJECTED), {}).get('sha1', []))
+
+
 def _next_free(d, ext='.png'):
     k = len([f for f in os.listdir(d) if f.endswith(ext)]) + 1 if os.path.isdir(d) else 1
     while os.path.exists(os.path.join(d, '%02d%s' % (k, ext))):
@@ -115,13 +125,14 @@ def migrate(shipped=None, local=None):
 
 def prune_local(shipped=None, local=None):
     """Delete a learnt silhouette (local/silhouettes/<Species>/NN.png) whose bytes are identical to a shipped one: after you
-    share and the maintainer imports, the next update ships the same picture, and the local copy is only a duplicate. Views are
-    never touched (they are not shipped). Safe to run every start. Returns the number of files deleted."""
+    share and the maintainer imports, the next update ships the same picture, and the local copy is only a duplicate. Also one the
+    maintainer rejected as wrong (rejected.json). Views are never touched (they are not shipped). Safe to run every start. Returns
+    the number of files deleted."""
     shipped = shipped or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'silhouettes')
     local = local or LOCAL_SIL
     if not os.path.isdir(shipped) or not os.path.isdir(local):
         return 0
-    have = set()
+    have = rejected(shipped)
     for sp in os.listdir(shipped):
         d = os.path.join(shipped, sp)
         if os.path.isdir(d) and not sp.startswith('_'):
@@ -198,6 +209,7 @@ class Library:
         self.items = {}
         self.meta = {}
         have = set(_load_json(os.path.join(self.dir, 'manifest.json'), {}).get('sha1', [])) if self.local else set()
+        bad = rejected(self.dir)
         for root, skip in ((self.dir, False), (self.local, True)):
             if not root or not os.path.isdir(root):
                 continue
@@ -207,7 +219,10 @@ class Library:
                 if os.path.isdir(d) and not sp.startswith('_'):
                     for f in sorted(os.listdir(d)):
                         if f.endswith('.png'):
-                            if skip and _sha1(os.path.join(d, f)) in have:
+                            h = _sha1(os.path.join(d, f)) if skip or bad else None
+                            if h in bad:
+                                continue                  # taken out of the library as wrong
+                            if skip and h in have:
                                 continue                  # the repo ships this one by now
                             p = cv2.imread(os.path.join(d, f), cv2.IMREAD_GRAYSCALE)
                             if p is not None and p.shape == (SIZE, SIZE):
