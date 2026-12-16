@@ -194,6 +194,84 @@ def _from_png(p):
     return (p.astype(np.float32) / 42.5 - 3)
 
 
+# Where the Pokemon stands, from its type label. A crop is centred on the pink cloud's centroid, which the label and the Pokemon
+# itself cut up, so the label lands anywhere from row ~106 to ~130 of a crop. The Pokemon does not move like that: measured on the
+# library (2026-12-16), its feet are ~18 px above the label's top and it stands ~15 px right of the label's left edge. Aligned on
+# the label, two crops of one Pokemon from different sightings sit within 3 px of each other 3 times in 4 (centroid: under 3 in 5).
+# So when both crops show their label, only the area above it is compared and the library picture is only allowed a small shift.
+# Leave-one-out on the library (tools/bench_silhouettes.py, 300 pictures, 2026-12-16): right first guess 54% -> 66% (top 3:
+# 74% -> 81%), and of the guesses that pass the console's "sure" bar (>= .78, .06 ahead) 97% are right instead of 81%. The window
+# and shifts below are the best of that run; a wider slide was worse every time (+-5/10 px: 61%).
+LABEL_TPL = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'label_template.png')   # 22 x 78, label top-left at (8, 6)
+_LT = {}
+UP, DOWN, LEFT, RIGHT = 80, 10, 30, 60   # the compared area: rows label_top-UP .. label_top-DOWN, cols label_left-LEFT .. +RIGHT
+SHIFT_Y, SHIFT_X = 2, 4                 # how far the library picture may slide from where the labels put it
+_PAD = 60
+FALLBACK = 0.13     # the centroid-only score runs this much higher (median of the right species: .80 vs .66): taken off, so a
+                    # spot without a label is held to the same bars and cannot outscore the label-matched pictures
+
+
+def label_anchor(crop):
+    """(x, y) of the type label's top-left in a crop, or None when no label shows (cut off, under the text box...)."""
+    if 'tpl' not in _LT:
+        t = cv2.imread(LABEL_TPL, cv2.IMREAD_GRAYSCALE)
+        _LT['tpl'] = None if t is None else t.astype(np.float32)
+    tpl = _LT['tpl']
+    if tpl is None:
+        return None
+    p = _to_png(crop).astype(np.float32)
+    q = cv2.copyMakeBorder(p, 0, 16, 0, 40, cv2.BORDER_CONSTANT, value=float(np.median(p)))   # a label partly off the crop
+    r = cv2.matchTemplate(q, tpl, cv2.TM_CCOEFF_NORMED)
+    m = np.full_like(r, -1.0)
+    m[80:140, 12:100] = r[80:140, 12:100]           # labels sit low in the crop
+    def icon(x, y):        # the type icon is black; a false hit on fog has no black in it
+        ic = p[y + 8:y + 24, x + 8:x + 28]
+        return ic.size and float((ic < 45).mean()) >= 0.10
+
+    for _ in range(5):
+        _, s, _, (x, y) = cv2.minMaxLoc(m)
+        if s < 0.45:
+            return None
+        if icon(x, y):
+            # the "/" after the icon can pass for the box's left edge (~30 px right of it): the leftmost good fit on this row wins
+            while True:
+                left = m[max(0, y - 3):y + 4, max(0, x - 45):max(0, x - 15)]
+                if not left.size:
+                    break
+                _, s2, _, (x2, y2) = cv2.minMaxLoc(left)
+                x2, y2 = x2 + max(0, x - 45), y2 + max(0, y - 3)
+                if s2 < max(0.45, s - 0.2) or not icon(x2, y2):
+                    break
+                x, y = x2, y2
+            return x + 8, y + 6
+        m[max(0, y - 6):y + 7, max(0, x - 6):x + 7] = -1
+    return None
+
+
+def _window(crop, anchor, sy=0, sx=0):
+    lx, ly = anchor
+    g = cv2.copyMakeBorder(crop, _PAD, _PAD, _PAD, _PAD, cv2.BORDER_REPLICATE)
+    y0, x0 = ly - UP - sy + _PAD, lx - LEFT - sx + _PAD
+    return np.ascontiguousarray(g[y0:y0 + UP - DOWN + 2 * sy, x0:x0 + LEFT + RIGHT + 2 * sx])
+
+
+def parts(crop):
+    """(crop, the area above its label slid SHIFT px each way or None, the same area unslid or None): what compare() takes, once a picture."""
+    a = label_anchor(crop)
+    return crop, (_window(crop, a, SHIFT_Y, SHIFT_X) if a else None), (_window(crop, a) if a else None)
+
+
+def compare(spot, lib_pic):
+    """How well library picture lib_pic matches spot (both as parts() gives them). Both show their type label: the area above
+    their labels, slid a few px. Otherwise the library picture's core slid anywhere in the spot's crop, less FALLBACK."""
+    crop, win, _ = spot
+    t, _, tw = lib_pic
+    if win is not None and tw is not None:
+        return float(cv2.matchTemplate(win, tw, cv2.TM_CCOEFF_NORMED).max())
+    o = (SIZE - CORE) // 2
+    return float(cv2.matchTemplate(crop, np.ascontiguousarray(t[o:o + CORE, o:o + CORE]), cv2.TM_CCOEFF_NORMED).max()) - FALLBACK
+
+
 def load_types():
     """species (lower case) -> its types, the table Library.has_type uses: bridge/species_types.json, filled in with every rental
     from core/data.json (the table alone lacked 85 of the library's species, Barbaracle and Slowking among them, so they were
@@ -229,10 +307,13 @@ class Library:
         self.refused = ''    # why the last add() kept nothing (for the log)
         self.meta = {}       # species -> [type labels the spot had when it was named]
         self.types = load_types()
+        self.anchored = True # compare by the type label when both crops show it (False: the centroid-only matching, for comparisons)
+        self._anch = {}      # id(library picture) -> its parts()
         self.load()
 
     def load(self):
         self.items = {}
+        self._anch = {}
         self.meta = {}
         have = set(_load_json(os.path.join(self.dir, 'manifest.json'), {}).get('sha1', [])) if self.local else set()
         bad = rejected(self.dir)
@@ -304,18 +385,29 @@ class Library:
         return can_have_type(self.types, species, label)
 
     def scores(self, crop):
-        """[(species, score)] for every species in the library, best first: the best normalised correlation of a library crop's core
-        inside the new crop."""
+        """[(species, score)] for every species in the library, best first: the best compare() of its pictures with the new crop
+        (self.anchored False: the centroid-only matching from before, for comparisons)."""
         o = (SIZE - CORE) // 2
+        q = parts(crop) if self.anchored else None
         res = []
         for sp, lst in self.items.items():
             best = -1.0
             for t in lst:
-                core = t[o:o + CORE, o:o + CORE]
-                r = cv2.matchTemplate(crop, np.ascontiguousarray(core), cv2.TM_CCOEFF_NORMED)
-                best = max(best, float(r.max()))
+                if q is not None:
+                    v = compare(q, self._parts(t))
+                else:
+                    v = float(cv2.matchTemplate(crop, np.ascontiguousarray(t[o:o + CORE, o:o + CORE]), cv2.TM_CCOEFF_NORMED).max())
+                best = max(best, v)
             res.append((sp, round(best, 3)))
         return sorted(res, key=lambda x: -x[1])
+
+    def _parts(self, t):
+        """parts() of library picture t, cached by object (so tools that swap lists in self.items still work)."""
+        hit = self._anch.get(id(t))
+        if hit is None or hit[0] is not t:
+            hit = parts(t)
+            self._anch[id(t)] = hit
+        return hit
 
     def match(self, scores, label=None, top=3):
         """The best few of `scores` that can have the spot's type."""

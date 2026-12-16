@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SIL = os.path.join(ROOT, 'bridge', 'silhouettes')
 CACHE = os.path.join(ROOT, 'local', 'audit_cache.npz')
+METHOD = 'label-anchored 1'     # how the cached scores were made: a cache made another way is scored again
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, 'v2'))
 sys.path.insert(0, os.path.join(ROOT, 'bridge'))
@@ -80,12 +81,14 @@ def read_labels(items, log=print):
 
 
 def matrix(items, log=print):
-    """M[i, j]: how well picture j (its core, as a library picture) matches inside picture i (as a spot), like spots.Library.scores."""
+    """M[i, j]: how well picture j (as a library picture) matches picture i (as a spot): spots.compare, as Library.scores does."""
     shas = [it['sha'] for it in items]
     n = len(items)
     M = np.full((n, n), np.nan, np.float32)
     try:
         c = np.load(CACHE)
+        if str(c['method']) != METHOD:
+            raise ValueError('scored the old way')
         old = {s: k for k, s in enumerate(c['sha'].tolist())}
         idx = [old.get(s, -1) for s in shas]
         have = np.array([k >= 0 for k in idx])
@@ -93,21 +96,21 @@ def matrix(items, log=print):
         M[np.ix_(have, have)] = c['m'][np.ix_(src[have], src[have])]
     except Exception:
         pass
-    o = (spots.SIZE - spots.CORE) // 2
     todo = [(i, j) for i in range(n) for j in range(n) if i != j and np.isnan(M[i, j])]
     if todo:
         log('matching %d picture pairs (only the first time: the scores are cached)...' % len(todo))
-    cores = {}
+    pt = {}
     for k, (i, j) in enumerate(todo):
-        if j not in cores:
-            cores[j] = np.ascontiguousarray(items[j]['crop'][o:o + spots.CORE, o:o + spots.CORE])
-        M[i, j] = float(cv2.matchTemplate(items[i]['crop'], cores[j], cv2.TM_CCOEFF_NORMED).max())
+        for x in (i, j):
+            if x not in pt:
+                pt[x] = spots.parts(items[x]['crop'])
+        M[i, j] = spots.compare(pt[i], pt[j])
         if k and k % 20000 == 0:
             log('  %d of %d' % (k, len(todo)))
     np.fill_diagonal(M, -1.0)
     if todo:
         os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-        np.savez_compressed(CACHE, sha=np.array(shas), m=M)
+        np.savez_compressed(CACHE, sha=np.array(shas), m=M, method=np.array(METHOD))
     return M
 
 

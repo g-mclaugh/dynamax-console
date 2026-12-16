@@ -182,6 +182,11 @@ are cached in `local\audit_cache.npz` after that. **Looks right** marks a pictur
 `bridge/silhouettes/reviewed.json` (shipped with the next Commit & push, so the mark holds on every PC and through a rename) and no
 longer shows under "to check"; the "looks right" filter shows them again, and the bar counts how many suspicious pictures are reviewed.
 
+**How well the matcher names the library:** `python tools/bench_silhouettes.py` takes each picture out in turn and names it with
+the rest, the way the console does, and prints the right-first-guess rate of the current matcher next to the older one. The console
+lines a spot up by its type label (a Pokémon stands at the same place above its label every time) and compares only the area above it;
+a crop whose label cannot be found falls back to the older, slide-anywhere matching. Run it after changing `bridge/spots.py`.
+
 On both pages a new name is picked from a list, never typed freely: it holds only the 226 rental Pokémon and starts filtered to
 the type printed on the picture (read with the console's OCR and cached in `local\label_cache.json`); type to narrow it, or switch
 to "any type". A picture whose name does not have that type is flagged on both pages.
