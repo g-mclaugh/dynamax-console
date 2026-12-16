@@ -169,16 +169,20 @@ went wrong) and attach it to an issue, together with `diag\reader2_log.jsonl`.
 
 **Double-click `review.bat`.** It opens a page that downloads the review queue (with the admin token from the `DYNAMAX_ADMIN_TOKEN` environment variable, or, without
 one, it asks once for the token in `/opt/poke-utilities/silhouettes/admin-token` on the server and keeps it in `local\admin-token`), shows every new silhouette to
-Keep, Reject or rename, and then **Finish review** imports what you kept, takes the reviewed zips off the server queue, refreshes the
+Keep, Reject (wrong or too blurry) or rename, and then **Finish review** imports what you kept, takes the reviewed zips off the server queue, refreshes the
 progress table below and runs the library self-check. **Commit & push to main** ships it. Close the black window when you are done.
 
 **To check the silhouettes already in the library, double-click `audit.bat`.** It matches every library picture against all the others,
 the way the console matches a spot, and shows the suspicious ones first: a picture that looks more like another Pokémon's pictures
 than its own species' others, the only picture of its species, or one that other Pokémon's pictures match best. Each card shows the
-picture, the real Pokémon it is named as, the closest other Pokémon's picture and the commit that added it. **Remove** a wrong one or
-type the right name, then **Apply** and **Commit & push to main**. A removed picture's sha1 goes into `bridge/silhouettes/rejected.json`,
+picture, the real Pokémon it is named as, the closest other Pokémon's picture and the commit that added it. **Remove** a wrong or
+too blurry one, or pick the right name, then **Apply** and **Commit & push to main**. A removed picture's sha1 goes into `bridge/silhouettes/rejected.json`,
 so a player's own copy of it is never matched with, imported or uploaded again. The first run takes about half a minute; the scores
 are cached in `local\audit_cache.npz` after that.
+
+On both pages a new name is picked from a list, never typed freely: it holds only the 226 rental Pokémon and starts filtered to
+the type printed on the picture (read with the console's OCR and cached in `local\label_cache.json`); type to narrow it, or switch
+to "any type". A picture whose name does not have that type is flagged on both pages.
 
 The same steps by hand, e.g. for a zip attached to a GitHub issue:
 

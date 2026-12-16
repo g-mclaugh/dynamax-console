@@ -37,14 +37,12 @@ sys.path.insert(0, os.path.join(ROOT, 'v2'))
 sys.path.insert(0, os.path.join(ROOT, 'bridge'))
 import exporter  # noqa: E402
 import spots  # noqa: E402
-from import_silhouettes import known_species  # noqa: E402
+import sil_picker  # noqa: E402
 
 PY = sys.executable
 A = None
 LOCK = threading.Lock()
-# species -> sprite stem in web/sprites-regular.webp when it is not the plain dex number (same table as web/control.html)
-FORM_SPRITE = {'026-a': '0026-1', '028-a': '0028-1', '051-a': '0051-1', '053-a': '0053-1', '105-a': '0105-1', '110-g': '0110-1',
-               '122-g': '0122-1', '264-g': '0264-1', '618-g': '0618-1', '745-m': '0745-1', '550-b': '0550-1', '423-e': '0423-1'}
+
 
 
 def run(args):
@@ -63,8 +61,18 @@ def pictures():
         g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
         if g is None or g.shape != (spots.SIZE, spots.SIZE):
             continue
-        out.append(dict(rel=rel, sp=sp, sha=exporter.sha1(p), crop=spots._from_png(g)))
+        out.append(dict(rel=rel, sp=sp, sha=exporter.sha1(p), crop=spots._from_png(g), png=p))
     return out
+
+
+def read_labels(items, log=print):
+    """Each picture's spot type, read off its label (cached in local/label_cache.json)."""
+    new = [it for it in items if exporter.sha1(it['png']) not in sil_picker._cache()]
+    if len(new) > 20:
+        log('reading the type label on %d pictures (only the first time: cached)...' % len(new))
+    for it in items:
+        it['label'] = sil_picker.label_of(open(it['png'], 'rb').read())
+    sil_picker.save_cache()
 
 
 def matrix(items, log=print):
@@ -114,6 +122,8 @@ def added_by():
 
 def analyse(log=print):
     items = pictures()
+    read_labels(items, log)
+    types = sil_picker.types_of()
     M = matrix(items, log)
     sps = np.array([it['sp'] for it in items])
     src = added_by()
@@ -138,46 +148,22 @@ def analyse(log=print):
             tier, why = 2, 'looks more like %s than the other %s pictures' % (sps[j_oth], it['sp'])
         else:
             tier, why = 0, ''
+        lab, its = it['label'], types.get(it['sp'], [])
+        if lab and its and lab not in its:
+            tier, why = 2, 'the spot is %s-type, but %s is %s' % (lab.upper(), it['sp'], '/'.join(its)) + ('; ' + why if why else '')
         if steals[i] and tier < 2:
             tier = max(tier, 1)
             why = (why + '; ' if why else '') + 'makes %d other picture(s) look like %s' % (len(steals[i]), it['sp'])
         gap = s_oth - (s_own if s_own is not None else s_oth)
-        out.append(dict(rel=it['rel'], sp=it['sp'], sha=it['sha'], src=src.get(it['rel'], 'not committed yet'),
+        out.append(dict(rel=it['rel'], sp=it['sp'], sha=it['sha'], label=lab, src=src.get(it['rel'], 'not committed yet'),
                         own=None if s_own is None else round(s_own, 3), ownRel=None if j_own is None else items[j_own]['rel'],
                         oth=round(s_oth, 3), othSp=str(sps[j_oth]), othRel=items[j_oth]['rel'],
                         steals=[dict(rel=items[k]['rel'], sp=items[k]['sp'], s=round(float(M[k, i]), 3)) for k in steals[i]],
-                        tier=tier, why=why, gap=round(gap, 3) + 0.02 * len(steals[i])))
+                        tier=tier, why=why, gap=round(gap, 3) + 0.02 * len(steals[i]) + (1 if lab and its and lab not in its else 0)))
     out.sort(key=lambda x: (-x['tier'], -x['gap'], x['rel']))
     right = sum(1 for x in out if x['own'] is not None and x['own'] >= x['oth'])
     tot = sum(1 for x in out if x['own'] is not None)
     return dict(items=out, right=right, tot=tot, species=sorted(set(sps.tolist())))
-
-
-# ---------------------------------------------------------------- sprites (what each Pokemon really looks like)
-
-_SHEET = None
-_STEM = None
-
-
-def sprite_png(species):
-    global _SHEET, _STEM
-    if _SHEET is None:
-        _SHEET = cv2.imread(os.path.join(ROOT, 'web', 'sprites-regular.webp'), cv2.IMREAD_UNCHANGED)
-        atlas = json.load(open(os.path.join(ROOT, 'web', 'atlas.json'), encoding='utf-8'))
-        index = {s: k for k, s in enumerate(atlas['stems'])}
-        d = json.load(open(os.path.join(ROOT, 'core', 'data.json'), encoding='utf-8'))
-        _STEM = {}
-        for m in d['rentals'] + d['bosses']:
-            k = index.get(FORM_SPRITE.get(m['id']) or '%04d' % m['dex'])
-            if k is not None:
-                _STEM.setdefault(((m.get('form') or '') + ' ' + m['name']).strip(), (k, atlas['cols'], atlas['rows']))
-    if _SHEET is None or species not in _STEM:
-        return None
-    k, cols, rows = _STEM[species]
-    w, h = _SHEET.shape[1] // cols, _SHEET.shape[0] // rows
-    tile = _SHEET[(k // cols) * h:(k // cols + 1) * h, (k % cols) * w:(k % cols + 1) * w]
-    ok, buf = cv2.imencode('.png', tile)
-    return buf.tobytes() if ok else None
 
 
 # ---------------------------------------------------------------- applying decisions
@@ -189,7 +175,7 @@ def _inside(rel):
 
 def apply(decisions):
     """decisions: {rel: null (remove) | 'Species' (rename to)}. Returns (ok, log)."""
-    names = known_species()
+    names = set(sil_picker.types_of())
     logs, removed, moved = [], [], 0
     rej_f = os.path.join(SIL, spots.REJECTED)
     rej = json.load(open(rej_f, encoding='utf-8')) if os.path.exists(rej_f) else {}
@@ -209,7 +195,7 @@ def apply(decisions):
         else:
             to = to.strip()
             if to not in names:
-                logs.append('skipped %s: %r is not a rental or boss name' % (rel, to))
+                logs.append('skipped %s: %r is not a rental Pokemon' % (rel, to))
                 continue
             if to == rel.split('/')[0]:
                 continue
@@ -275,7 +261,7 @@ PAGE = r'''<!doctype html><meta charset="utf-8"><title>Audit silhouettes</title>
 img.spr{background:#e9e9ef !important;image-rendering:auto;object-fit:contain}figcaption{font-size:11px;color:#aaa;margin-top:3px}
 .me{outline:2px solid #7fc4ff}figcaption.nw{color:#7fc4ff;font-weight:700}.s{color:#ccc;font-size:13px}.bad{color:#e5604f}.ok{color:#5fd38d}
 .th{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0}.th img{width:56px;height:56px;background:#000;cursor:zoom-in}.th span{font-size:11px;color:#aaa;width:100%}
-.btns{display:flex;gap:6px;align-items:center;margin-top:6px}.btns button{font-size:14px;padding:4px 12px;background:#3a3a48;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}
+.btns{display:flex;gap:6px;align-items:flex-start;margin-top:6px}.btns button{font-size:14px;padding:4px 12px;background:#3a3a48;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}
 .c.rm .r{background:#c0392b;border-color:#c0392b}.re{flex:1;background:#15151b;color:#eee;border:1px solid #555;padding:4px}
 .st{font-weight:700;color:#aaa}.c.rm .st{color:#e5604f}.c.mv .st{color:#e8a33d}
 #bar{position:sticky;top:0;background:#1b1b22;padding:8px 0;z-index:5;border-bottom:1px solid #333;margin-bottom:10px}
@@ -285,14 +271,15 @@ pre{background:#111118;border:1px solid #333;padding:10px;white-space:pre-wrap;f
 #big{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:20}#big img{width:450px;height:450px}</style>
 <div id="bar"><b>@@N@@ pictures in the library.</b> Matched against each other, @@RIGHT@@ of @@TOT@@ look most like their own
 species (the rest is not necessarily wrong: some Pokemon just look alike in the fog). Scores: 1 = the same picture.
-Look at the suspicious ones first, compare with the real Pokemon (light boxes), then <b>Remove</b> a wrong picture or type the right name.
+Look at the suspicious ones first, compare with the real Pokemon (light boxes), then <b>Remove</b> a wrong or too blurry picture, or pick the right name
+(the list starts with the Pokemon of the type printed on the picture; type to narrow it).
 <br><select id="f"><option value="1">suspicious only</option><option value="0">all pictures</option></select>
-<input id="q" placeholder="species, e.g. Rhydon" list="sp"> <span id="cnt"></span>
+<input id="q" placeholder="species, e.g. Rhydon"> <span id="cnt"></span>
 <button id="go" onclick="go()" disabled>Apply</button> <span id="n"></span></div>
-<datalist id="sp">@@OPTS@@</datalist><div class="grid" id="g"></div><div id="big" onclick="this.style.display='none'"><img></div>
+@@PICKER@@<div class="grid" id="g"></div><div id="big" onclick="this.style.display='none'"><img></div>
 <div id="res" hidden style="position:fixed;inset:0;background:#1b1b22;overflow:auto;padding:24px;z-index:10"></div>
 <script>
-const D=@@DATA@@, NAMES=new Set(D.species.concat(@@NAMES@@));
+const D=@@DATA@@, NAMES=PK_SET;
 const img=r=>'/img?p='+encodeURIComponent(r), spr=s=>'/sprite?sp='+encodeURIComponent(s);
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const st=JSON.parse(localStorage.getItem('silaudit')||'{}');   // sha -> {d:'rm'|'', re:''}
@@ -301,7 +288,7 @@ const num=r=>r.split('/').pop().replace('.png','');
 function card(x){const s=st[x.sha]||{};
  const sib=D.items.filter(y=>y.sp===x.sp&&y.rel!==x.rel);
  return `<div class="c" data-sha="${x.sha}"><div class="t">${esc(x.sp)} #${num(x.rel)}</div>
- ${x.why?`<div class="why">${esc(x.why)}</div>`:''}<div class="src">added ${esc(x.src)}</div>
+ ${x.why?`<div class="why">${esc(x.why)}</div>`:''}<div class="src">${x.label?'spot type <b>'+x.label.toUpperCase()+'</b> &middot; ':''}added ${esc(x.src)}</div>
  <div class="p"><figure><img class="me" src="${img(x.rel)}"><figcaption class="nw">THIS PICTURE</figcaption></figure>
  <figure><img class="spr" src="${spr(x.sp)}"><figcaption>${esc(x.sp)}: what it is named as</figcaption></figure>
  <figure><img src="${img(x.othRel)}"><figcaption>closest other: ${esc(x.othSp)} #${num(x.othRel)} (${x.oth})</figcaption></figure></div>
@@ -309,11 +296,11 @@ function card(x){const s=st[x.sha]||{};
   &middot; best other: ${esc(x.othSp)} ${x.oth} <img class="spr" src="${spr(x.othSp)}" style="width:40px;height:40px;vertical-align:middle;border-radius:4px"></div>
  ${sib.length?`<div class="th"><span>the other ${esc(x.sp)} pictures:</span>${sib.map(y=>`<img src="${img(y.rel)}" title="#${num(y.rel)}">`).join('')}</div>`:''}
  ${x.steals.length?`<div class="th"><span>pictures of other Pokemon that match this one best (it pulls them to ${esc(x.sp)}):</span>${x.steals.map(y=>`<img src="${img(y.rel)}" title="${esc(y.sp)} #${num(y.rel)} (${y.s})">`).join('')}</div>`:''}
- <div class="btns"><button class="r">Remove</button><input class="re" list="sp" placeholder="wrong name? type the right one" value="${esc(s.re||'')}"><span class="st"></span></div></div>`}
+ <div class="btns"><button class="r" title="take it out of the library">Remove (wrong or too blurry)</button><div class="pk" data-type="${x.label||''}"></div><input type="hidden" class="re" value="${esc(s.re||'')}"><span class="st"></span></div></div>`}
 function dec(sha){const s=st[sha]||{};if(s.d==='rm')return null;const re=(s.re||'').trim();return re&&NAMES.has(re)?re:undefined}
 function show(c){const x=D.items.find(y=>y.sha===c.dataset.sha),s=st[x.sha]||{},d=dec(x.sha),re=(s.re||'').trim();
  c.classList.toggle('rm',d===null);c.classList.toggle('mv',typeof d==='string'&&d!==x.sp);
- c.querySelector('.st').textContent=d===null?'remove':(re&&!NAMES.has(re))?'unknown name':(d&&d!==x.sp)?'rename to '+d:'keep'}
+ c.querySelector('.st').textContent=d===null?'remove':(d&&d!==x.sp)?'rename':'keep'}
 function upd(){let n=0;for(const x of D.items){const d=dec(x.sha);if(d===null||(d&&d!==x.sp))n++}
  document.getElementById('n').textContent=n?n+' change(s) to apply':'';document.getElementById('go').disabled=!n}
 function draw(){const f=document.getElementById('f').value==='1',q=document.getElementById('q').value.trim().toLowerCase();
@@ -322,7 +309,8 @@ function draw(){const f=document.getElementById('f').value==='1',q=document.getE
  g.querySelectorAll('.c').forEach(c=>{const sha=c.dataset.sha;show(c);
   c.querySelector('.r').onclick=()=>{st[sha]=st[sha]||{};st[sha].d=st[sha].d==='rm'?'':'rm';save();show(c);upd()};
   c.querySelector('.re').oninput=e=>{st[sha]=st[sha]||{};st[sha].re=e.target.value;save();show(c);upd()}});
- g.querySelectorAll('img:not(.spr)').forEach(i=>i.onclick=()=>{const b=document.getElementById('big');b.querySelector('img').src=i.src;b.style.display='flex'})}
+ pkInit(g,spr);
+ g.querySelectorAll('.p img:not(.spr),.th img').forEach(i=>i.onclick=()=>{const b=document.getElementById('big');b.querySelector('img').src=i.src;b.style.display='flex'})}
 document.getElementById('f').onchange=draw;document.getElementById('q').oninput=draw;
 async function go(){const d={};for(const x of D.items){const v=dec(x.sha);if(v===null||(v&&v!==x.sp))d[x.rel]=v}
  const n=Object.keys(d).length;if(!confirm('Apply '+n+' change(s) to the library? (Nothing is pushed until you press Commit & push.)'))return;
@@ -337,10 +325,7 @@ draw();upd();
 
 
 def page(a):
-    esc = lambda t: str(t).replace('&', '&amp;').replace('<', '&lt;').replace('"', '&quot;')
-    names = sorted(known_species())
-    return (PAGE.replace('@@DATA@@', json.dumps(a).replace('</', '<\\/')).replace('@@NAMES@@', json.dumps(names))
-            .replace('@@OPTS@@', ''.join('<option value="%s">' % esc(n) for n in names))
+    return (PAGE.replace('@@DATA@@', json.dumps(a).replace('</', '<\\/')).replace('@@PICKER@@', sil_picker.picker_assets())
             .replace('@@N@@', str(len(a['items']))).replace('@@RIGHT@@', str(a['right'])).replace('@@TOT@@', str(a['tot'])))
 
 
@@ -378,7 +363,7 @@ class H(BaseHTTPRequestHandler):
             p = _inside(q.get('p', ''))
             return self.send(200, open(p, 'rb').read(), 'image/png') if p else self.send(404, 'not found', 'text/plain')
         if u.path == '/sprite':
-            b = sprite_png(q.get('sp', ''))
+            b = sil_picker.sprite_png(q.get('sp', ''))
             return self.send(200, b, 'image/png') if b else self.send(404, 'no sprite', 'text/plain')
         self.send(404, 'not found', 'text/plain')
 

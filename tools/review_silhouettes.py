@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(ROOT, 'v2'))
 sys.path.insert(0, os.path.join(ROOT, 'bridge'))
 import exporter  # noqa: E402
 from import_silhouettes import known_species, rejected_sha1  # noqa: E402
+import sil_picker  # noqa: E402
 
 
 def collect(zips):
@@ -44,7 +45,9 @@ def collect(zips):
                 if h in have or h in seen:
                     continue
                 seen.add(h)
-                items.append({'key': os.path.basename(zp) + '/' + n, 'species': parts[1], 'png': data, 'known': parts[1] in names})
+                items.append({'key': os.path.basename(zp) + '/' + n, 'species': parts[1], 'png': data, 'known': parts[1] in names,
+                              'label': sil_picker.label_of(data)})
+    sil_picker.save_cache()
     return items
 
 
@@ -77,12 +80,17 @@ def reference(species):
     return ''
 
 
-def page(items):
+def page(items, sprites=False):
+    """sprites: the page is served by review_queue.py, which answers /sprite?sp= (a file:// page has no sprites in the picker)."""
+    types = sil_picker.types_of()
+
+    def wrong_type(it):
+        return bool(it.get('label')) and it['species'] in types and it['label'] not in types[it['species']]
+
     def disagrees(it):
         g = it.get('guess')
-        return (not it['known']) or (g is not None and g[0][0] != it['species'])
+        return (not it['known']) or wrong_type(it) or (g is not None and g[0][0] != it['species'])
     items.sort(key=lambda i: (not disagrees(i), i['species']))
-    names = sorted(known_species())
     cards = []
     for i, it in enumerate(items):
         g = it.get('guess')
@@ -90,6 +98,10 @@ def page(items):
         ref = reference(it['species'])
         flag = ' flag' if disagrees(it) else ''
         warn = '' if it['known'] else '<div class="w">not a rental/boss name we know</div>'
+        if wrong_type(it):
+            warn += '<div class="w">the spot is %s-type, but %s is %s</div>' % (it['label'].upper(), html.escape(it['species']),
+                                                                               '/'.join(types[it['species']]))
+        lab = ('<div class="lb">spot type <b>%s</b></div>' % it['label'].upper()) if it.get('label') else ''
         badge = '<span class="b">library disagrees</span>' if disagrees(it) else ''
         old = ('<figure><img src="%s" class="ref"><figcaption>EXISTING &middot; library picture of %s</figcaption></figure>' % (
             ref, html.escape(it['species']))) if ref else \
@@ -97,12 +109,14 @@ def page(items):
         cards.append(
             '<div class="c" data-key="%s" data-sp="%s"><div class="t">%s %s</div>%s'
             '<div class="p"><figure><img src="%s"><figcaption class="nw">NEW &middot; shared by a console</figcaption></figure>%s</div>'
-            '<div class="g">%s</div><input list="sp" placeholder="wrong name? type the right one" class="re">'
-            '<div class="btns"><button class="k">Keep</button><button class="r">Reject</button><span class="s"></span></div></div>' % (
+            '<div class="g">%s%s</div><div class="pkw"><div class="pk" data-type="%s"></div><input type="hidden" class="re"></div>'
+            '<div class="btns"><button class="k">Keep</button><button class="r" title="leave it out of the library">Reject (wrong or too blurry)</button>'
+            '<span class="s"></span></div></div>' % (
                 html.escape(it['key'], True), html.escape(it['species'], True), html.escape(it['species']), badge, warn, b64(it['png']),
-                old, html.escape(gtxt)))
-    opts = ''.join('<option value="%s">' % html.escape(n, True) for n in names)
-    return PAGE.replace('@@CARDS@@', '\n'.join(cards)).replace('@@OPTS@@', opts).replace('@@N@@', str(len(items)))
+                old, lab, html.escape(gtxt), html.escape(it.get('label') or '', True)))
+    spr = '<script>window.PK_SPRITE=n=>"/sprite?sp="+encodeURIComponent(n)</script>' if sprites else ''
+    return (PAGE.replace('@@CARDS@@', '\n'.join(cards)).replace('@@PICKER@@', sil_picker.picker_assets() + spr)
+            .replace('@@N@@', str(len(items))))
 
 
 PAGE = '''<!doctype html><meta charset="utf-8"><title>Review silhouettes</title>
@@ -113,16 +127,17 @@ PAGE = '''<!doctype html><meta charset="utf-8"><title>Review silhouettes</title>
 .w{color:#e8a33d}.p{display:flex;gap:6px;margin:6px 0}figure{margin:0;width:150px}
 .p img,.none{width:150px;height:150px;background:#000;display:block}.none{display:flex;align-items:center;justify-content:center;text-align:center;color:#888;font-size:12px}
 figcaption{font-size:11px;color:#aaa;margin-top:3px}figcaption.nw{color:#7fc4ff;font-weight:700}.p figure:first-child img{outline:2px solid #7fc4ff}
-.g{color:#aaa;min-height:18px}.re{width:95%;margin:4px 0;background:#15151b;color:#eee;border:1px solid #555}
+.g{color:#aaa;min-height:18px}.lb{font-size:12px;color:#ccc}.pkw{margin:4px 0}
 .btns{display:flex;gap:6px;align-items:center;margin-top:4px}.btns button{font-size:14px;padding:4px 14px;background:#3a3a48;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}
 .c.keep .k{background:#3fa66b;border-color:#3fa66b}.c.rej .r{background:#c0392b;border-color:#c0392b}
 .s{font-weight:700;color:#e8a33d}.c.keep .s{color:#5fd38d}.c.rej .s{color:#e5604f}
 #bar{position:sticky;top:0;background:#1b1b22;padding:8px 0;z-index:5}#bar button{font-size:15px;padding:6px 12px}</style>
 <div id="bar"><b>@@N@@ new silhouettes.</b> <span style="color:#7fc4ff">NEW</span> (left) = what a console shared under that name;
 EXISTING (right) = a picture of that Pokemon already in the library. Pick <b>Keep</b> or <b>Reject</b> on every card
-(type the right name first if it is misnamed). Your choices are remembered if you reload.
+(if it is misnamed, pick the right name first: the list starts with the Pokemon of the type printed on the picture, type to narrow it;
+<b>Reject</b> one that is too blurry to tell). Your choices are remembered if you reload.
 <button onclick="dl()">Download decisions</button> <span id="n"></span></div>
-<datalist id="sp">@@OPTS@@</datalist><div class="grid">@@CARDS@@</div>
+@@PICKER@@<div class="grid">@@CARDS@@</div>
 <script>
 const cs=[...document.querySelectorAll('.c')], K=c=>'silrev:'+c.dataset.key;
 function save(c){localStorage.setItem(K(c),JSON.stringify({d:c.dataset.d||'',re:c.querySelector('.re').value}))}
@@ -133,13 +148,13 @@ function upd(){let k=0,r=0;cs.forEach(c=>{show(c);if(c.dataset.d==='keep')k++;if
 cs.forEach(c=>{try{const v=JSON.parse(localStorage.getItem(K(c))||'{}');c.dataset.d=v.d||'';c.querySelector('.re').value=v.re||''}catch(e){}
  c.querySelector('.k').onclick=()=>{c.dataset.d=c.dataset.d==='keep'?'':'keep';save(c);upd()};
  c.querySelector('.r').onclick=()=>{c.dataset.d=c.dataset.d==='rej'?'':'rej';save(c);upd()};
- c.querySelector('.re').addEventListener('input',()=>{save(c);upd()})});
+ c.querySelector('.re').addEventListener('input',e=>{if(e.target.value)c.dataset.d='keep';save(c);upd()})});   // picking a name keeps it under that name
 function decisions(){const d={};cs.forEach(c=>{if(c.dataset.d==='rej')d[c.dataset.key]=null;else if(c.dataset.d==='keep')d[c.dataset.key]=c.querySelector('.re').value.trim()||c.dataset.sp});return d}
 function dl(){const open=cs.filter(c=>!c.dataset.d).length;
  if(open&&!confirm(open+' card(s) are not decided yet; they will be left out of the import. Download anyway?'))return;
  const d=decisions();
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='decisions.json';a.click()}
-upd();
+upd();pkInit(document,window.PK_SPRITE||null);
 </script>'''
 
 if __name__ == '__main__':

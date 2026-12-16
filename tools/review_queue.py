@@ -159,7 +159,7 @@ def review_page():
             log += '\n\n' + tool('fetch_silhouettes.py', '--done', *fetch_args(), env_token=True)[1]
         return empty_page(log)
     review_silhouettes.guesses(items)
-    p = review_silhouettes.page(items)
+    p = review_silhouettes.page(items, sprites=True)
     p = p.replace('<button onclick="dl()">Download decisions</button>', FINISH_UI +
                   ' <button onclick="dl()" title="save decisions.json instead (not needed)" style="font-size:12px">download</button>')
     return p.replace('</script>', '</script>' + FINISH_JS, 1) if '</script>' in p else p
@@ -211,7 +211,7 @@ def commit():
 
 class H(BaseHTTPRequestHandler):
     def send(self, code, body, ctype='text/html; charset=utf-8'):
-        b = body.encode('utf-8')
+        b = body if isinstance(body, bytes) else body.encode('utf-8')
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(b)))
@@ -223,6 +223,10 @@ class H(BaseHTTPRequestHandler):
         return self.rfile.read(int(self.headers.get('Content-Length') or 0))
 
     def do_GET(self):
+        if self.path.startswith('/sprite?'):
+            from urllib.parse import parse_qs, urlparse
+            b = review_silhouettes.sil_picker.sprite_png((parse_qs(urlparse(self.path).query).get('sp') or [''])[0])
+            return self.send(200, b, 'image/png') if b else self.send(404, 'no sprite', 'text/plain')
         if self.path != '/':
             return self.send(404, 'not found', 'text/plain')
         with LOCK:
