@@ -6,8 +6,9 @@ Maintainer: look through the silhouettes players shared before they join the lib
     python tools/import_silhouettes.py --decisions <downloaded decisions.json> silhouettes_....zip
 
 Each new silhouette is shown with the Pokemon the player named it, a library picture of that Pokemon, and (when opencv is installed)
-what the library itself would guess. Disagreements come first. Click a picture to reject it, or type another name under it if the
-player named it wrong. "Download decisions" saves decisions.json; the import then adds only what you confirmed.
+what the library itself would guess. Disagreements come first. Every card starts undecided: press Keep or Reject (type the right
+name first if the player named it wrong). Choices are kept in the browser across reloads. "Download decisions" saves decisions.json;
+the import then adds only what you kept (undecided cards are left out).
 """
 import argparse
 import base64
@@ -89,34 +90,54 @@ def page(items):
         ref = reference(it['species'])
         flag = ' flag' if disagrees(it) else ''
         warn = '' if it['known'] else '<div class="w">not a rental/boss name we know</div>'
+        badge = '<span class="b">library disagrees</span>' if disagrees(it) else ''
+        old = ('<figure><img src="%s" class="ref"><figcaption>EXISTING &middot; library picture of %s</figcaption></figure>' % (
+            ref, html.escape(it['species']))) if ref else \
+            '<figure><div class="none">no library picture of %s yet</div><figcaption>EXISTING</figcaption></figure>' % html.escape(it['species'])
         cards.append(
-            '<div class="c%s" data-key="%s" data-sp="%s"><div class="t">%s</div>%s'
-            '<div class="p"><img src="%s" title="shared">%s</div><div class="g">%s</div>'
-            '<input list="sp" placeholder="actually..." class="re"><div class="s">keep</div></div>' % (
-                flag, html.escape(it['key'], True), html.escape(it['species'], True), html.escape(it['species']), warn, b64(it['png']),
-                ('<img src="%s" title="library picture of %s" class="ref">' % (ref, html.escape(it['species'], True))) if ref else '',
-                html.escape(gtxt), ))
+            '<div class="c" data-key="%s" data-sp="%s"><div class="t">%s %s</div>%s'
+            '<div class="p"><figure><img src="%s"><figcaption class="nw">NEW &middot; shared by a console</figcaption></figure>%s</div>'
+            '<div class="g">%s</div><input list="sp" placeholder="wrong name? type the right one" class="re">'
+            '<div class="btns"><button class="k">Keep</button><button class="r">Reject</button><span class="s"></span></div></div>' % (
+                html.escape(it['key'], True), html.escape(it['species'], True), html.escape(it['species']), badge, warn, b64(it['png']),
+                old, html.escape(gtxt)))
     opts = ''.join('<option value="%s">' % html.escape(n, True) for n in names)
     return PAGE.replace('@@CARDS@@', '\n'.join(cards)).replace('@@OPTS@@', opts).replace('@@N@@', str(len(items)))
 
 
 PAGE = '''<!doctype html><meta charset="utf-8"><title>Review silhouettes</title>
 <style>body{font:14px system-ui;background:#1b1b22;color:#eee;margin:16px}.grid{display:flex;flex-wrap:wrap;gap:10px}
-.c{background:#2a2a34;border:2px solid #3a3a48;border-radius:8px;padding:8px;width:340px;cursor:pointer}.c.flag{border-color:#e8a33d}
-.c.rej{opacity:.45;border-color:#c0392b}.t{font-weight:700;font-size:16px}.w{color:#e8a33d}.p{display:flex;gap:6px;margin:6px 0}
-.p img{width:150px;height:150px;background:#000;image-rendering:auto}.p img.ref{opacity:.8}.g{color:#aaa;min-height:18px}
-.s{font-weight:700;color:#5fd38d}.c.rej .s{color:#e5604f}.re{width:95%;margin:4px 0;background:#15151b;color:#eee;border:1px solid #555}
-#bar{position:sticky;top:0;background:#1b1b22;padding:8px 0;z-index:5}button{font-size:15px;padding:6px 12px}</style>
-<div id="bar"><b>@@N@@ new silhouettes.</b> Left = shared, right = a library picture of that Pokemon. Orange = the library disagrees.
-Click a card to reject it. <button onclick="dl()">Download decisions</button> <span id="n"></span></div>
+.c{background:#2a2a34;border:3px solid #3a3a48;border-radius:8px;padding:8px;width:340px}
+.c.keep{border-color:#3fa66b}.c.rej{border-color:#c0392b}.c.rej .p{opacity:.4}
+.t{font-weight:700;font-size:16px}.b{font-size:12px;font-weight:600;color:#1b1b22;background:#e8a33d;border-radius:4px;padding:1px 6px;margin-left:6px}
+.w{color:#e8a33d}.p{display:flex;gap:6px;margin:6px 0}figure{margin:0;width:150px}
+.p img,.none{width:150px;height:150px;background:#000;display:block}.none{display:flex;align-items:center;justify-content:center;text-align:center;color:#888;font-size:12px}
+figcaption{font-size:11px;color:#aaa;margin-top:3px}figcaption.nw{color:#7fc4ff;font-weight:700}.p figure:first-child img{outline:2px solid #7fc4ff}
+.g{color:#aaa;min-height:18px}.re{width:95%;margin:4px 0;background:#15151b;color:#eee;border:1px solid #555}
+.btns{display:flex;gap:6px;align-items:center;margin-top:4px}.btns button{font-size:14px;padding:4px 14px;background:#3a3a48;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}
+.c.keep .k{background:#3fa66b;border-color:#3fa66b}.c.rej .r{background:#c0392b;border-color:#c0392b}
+.s{font-weight:700;color:#e8a33d}.c.keep .s{color:#5fd38d}.c.rej .s{color:#e5604f}
+#bar{position:sticky;top:0;background:#1b1b22;padding:8px 0;z-index:5}#bar button{font-size:15px;padding:6px 12px}</style>
+<div id="bar"><b>@@N@@ new silhouettes.</b> <span style="color:#7fc4ff">NEW</span> (left) = what a console shared under that name;
+EXISTING (right) = a picture of that Pokemon already in the library. Pick <b>Keep</b> or <b>Reject</b> on every card
+(type the right name first if it is misnamed). Your choices are remembered if you reload.
+<button onclick="dl()">Download decisions</button> <span id="n"></span></div>
 <datalist id="sp">@@OPTS@@</datalist><div class="grid">@@CARDS@@</div>
 <script>
-const cs=[...document.querySelectorAll('.c')];
-function upd(){const r=cs.filter(c=>c.classList.contains('rej')).length;document.getElementById('n').textContent=(cs.length-r)+' kept, '+r+' rejected';
-cs.forEach(c=>c.querySelector('.s').textContent=c.classList.contains('rej')?'reject':(c.querySelector('.re').value?'keep as '+c.querySelector('.re').value:'keep'))}
-cs.forEach(c=>{c.addEventListener('click',e=>{if(e.target.tagName!=='INPUT'){c.classList.toggle('rej');upd()}});c.querySelector('.re').addEventListener('input',upd)});
-function dl(){const d={};cs.forEach(c=>{d[c.dataset.key]=c.classList.contains('rej')?null:(c.querySelector('.re').value.trim()||c.dataset.sp)});
-const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='decisions.json';a.click()}
+const cs=[...document.querySelectorAll('.c')], K=c=>'silrev:'+c.dataset.key;
+function save(c){localStorage.setItem(K(c),JSON.stringify({d:c.dataset.d||'',re:c.querySelector('.re').value}))}
+function show(c){const d=c.dataset.d||'',re=c.querySelector('.re').value.trim();c.classList.toggle('keep',d==='keep');c.classList.toggle('rej',d==='rej');
+ c.querySelector('.s').textContent=d==='rej'?'reject':d==='keep'?(re?'keep as '+re:'keep'):'to decide'}
+function upd(){let k=0,r=0;cs.forEach(c=>{show(c);if(c.dataset.d==='keep')k++;if(c.dataset.d==='rej')r++});
+ document.getElementById('n').textContent=k+' kept, '+r+' rejected, '+(cs.length-k-r)+' to decide'}
+cs.forEach(c=>{try{const v=JSON.parse(localStorage.getItem(K(c))||'{}');c.dataset.d=v.d||'';c.querySelector('.re').value=v.re||''}catch(e){}
+ c.querySelector('.k').onclick=()=>{c.dataset.d=c.dataset.d==='keep'?'':'keep';save(c);upd()};
+ c.querySelector('.r').onclick=()=>{c.dataset.d=c.dataset.d==='rej'?'':'rej';save(c);upd()};
+ c.querySelector('.re').addEventListener('input',()=>{save(c);upd()})});
+function dl(){const open=cs.filter(c=>!c.dataset.d).length;
+ if(open&&!confirm(open+' card(s) are not decided yet; they will be left out of the import. Download anyway?'))return;
+ const d={};cs.forEach(c=>{if(c.dataset.d==='rej')d[c.dataset.key]=null;else if(c.dataset.d==='keep')d[c.dataset.key]=c.querySelector('.re').value.trim()||c.dataset.sp});
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='decisions.json';a.click()}
 upd();
 </script>'''
 
