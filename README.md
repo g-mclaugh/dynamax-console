@@ -87,24 +87,24 @@ To stop, close the black window (or press Ctrl+C in it).
 The console learns what each Pokémon looks like on the map. These are the ones it has (the console's **Silhouettes progress** panel shows the same, including what your own PC has learnt):
 
 <!-- silhouette-progress:start -->
-**159 of 226 Pokémon have at least one silhouette (70%)**, 361 pictures in all. Without one the console can only guess that Pokémon from its type.
+**152 of 226 Pokémon have at least one silhouette (67%)**, 331 pictures in all. Without one the console can only guess that Pokémon from its type.
 
 | Pictures | Pokémon | |
 |---|---|---|
-| none | 67 | needed most |
-| 1-2 | 104 | one more would help |
-| 3-5 | 50 | fine |
-| 6+ | 5 | plenty |
+| none | 74 | needed most |
+| 1-2 | 102 | one more would help |
+| 3-5 | 47 | fine |
+| 6+ | 3 | plenty |
 
-<details><summary>Missing (67)</summary>
+<details><summary>Missing (74)</summary>
 
-Alcremie, Alolan Dugtrio, Alolan Marowak, Altaria, Armaldo, Azumarill, Boldore, Bouffalant, Carkol, Charmeleon, Cherrim, Claydol, Clefairy, Coalossal, Comfey, Cramorant, Crawdaunt, Dragonair, Drifblim, Dunsparce, Electabuzz, Falinks, Fraxure, Frosmoth, Galarian Linoone, Galvantula, Grapploct, Heatmor, Jynx, Kadabra, Kingler, Klefki, Lampent, Lanturn, Lilligant, Linoone, Luxray, Lycanroc, Manectric, Midnight Lycanroc, Mr. Mime, Mudsdale, Munchlax, Musharna, Noctowl, Obstagoon, Orbeetle, Palossand, Palpitoad, Passimian, Persian, Pincurchin, Polteageist, Porygon, Pyukumuku, Rotom, Salazzle, Sandaconda, Seismitoad, Shiinotic, Swoobat, Talonflame, Vaporeon, Vileplume, Weezing, Whimsicott, Wigglytuff
+Alcremie, Alolan Dugtrio, Alolan Marowak, Altaria, Armaldo, Azumarill, Boldore, Bouffalant, Carkol, Charmeleon, Cherrim, Claydol, Clefairy, Coalossal, Comfey, Cramorant, Crawdaunt, Ditto, Dragonair, Drifblim, Dunsparce, Electabuzz, Falinks, Fraxure, Frosmoth, Galarian Linoone, Galvantula, Gourgeist, Grapploct, Heatmor, Jellicent, Jynx, Kadabra, Kingler, Klefki, Lampent, Lanturn, Lilligant, Linoone, Luxray, Lycanroc, Manectric, Midnight Lycanroc, Miltank, Mr. Mime, Mudsdale, Munchlax, Musharna, Noctowl, Obstagoon, Octillery, Orbeetle, Palossand, Palpitoad, Passimian, Persian, Pincurchin, Polteageist, Porygon, Pyukumuku, Ribombee, Rotom, Salazzle, Sandaconda, Seaking, Seismitoad, Shiinotic, Swoobat, Talonflame, Vaporeon, Vileplume, Weezing, Whimsicott, Wigglytuff
 
 </details>
 
-<details><summary>Only 1-2 pictures (104)</summary>
+<details><summary>Only 1-2 pictures (102)</summary>
 
-Alolan Sandslash (1), Audino (1), Barbaracle (1), Barraskewda (1), Beheeyem (1), Bellossom (1), Boltund (1), Bronzong (1), Butterfree (1), Centiskorch (1), Cinccino (1), Copperajah (1), Cryogonal (1), Ditto (1), Doublade (1), Drapion (1), Drednaw (1), Dugtrio (1), Duraludon (1), Durant (1), Gourgeist (1), Greedent (1), Haunter (1), Heliolisk (1), Hitmontop (1), Indeedee (1), Jellicent (1), Klang (1), Krookodile (1), Lairon (1), Lickitung (1), Lopunny (1), Machoke (1), Mantine (1), Miltank (1), Ninjask (1), Perrserker (1), Politoed (1), Poliwrath (1), Quagsire (1), Qwilfish (1), Relicanth (1), Ribombee (1), Seaking (1), Skuntank (1), Starmie (1), Stoutland (1), Swampert (1), Tangela (1), Tauros (1), Tentacruel (1), Togedemaru (1), Torkoal (1), Trevenant (1), Tsareena (1), Tyrantrum (1), Vanillish (1), Vikavolt (1), Wartortle (1), Whiscash (1), Xatu (1), Absol (2), Accelgor (2), Alolan Persian (2), Alolan Raichu (2), Aurorus (2), Beartic (2), Chansey (2), Charjabug (2), Cofagrigus (2), Cradily (2), Crustle (2), Dedenne (2), Diggersby (2), Drakloak (2), Dusclops (2), East Sea Gastrodon (2), Eldegoss (2), Escavalier (2), Exeggutor (2), Exploud (2), Flareon (2), Flygon (2), Garbodor (2), Gurdurr (2), Hitmonlee (2), Lurantis (2), Magneton (2), Marowak (2), Mimikyu (2), Nidoking (2), Nidoqueen (2), Octillery (2), Piloswine (2), Sceptile (2), Scolipede (2), Scyther (2), Sharpedo (2), Skarmory (2), Sudowoodo (2), Togetic (2), Toxtricity (2), Unfezant (2), Wailmer (2)
+Alolan Persian (1), Alolan Raichu (1), Alolan Sandslash (1), Audino (1), Barbaracle (1), Barraskewda (1), Beheeyem (1), Bellossom (1), Boltund (1), Bronzong (1), Butterfree (1), Centiskorch (1), Cinccino (1), Copperajah (1), Cryogonal (1), Dedenne (1), Doublade (1), Drapion (1), Drednaw (1), Dugtrio (1), Duraludon (1), Durant (1), Dusclops (1), Exeggutor (1), Greedent (1), Haunter (1), Heliolisk (1), Hitmonchan (1), Hitmontop (1), Indeedee (1), Klang (1), Krookodile (1), Lairon (1), Lickitung (1), Lopunny (1), Machoke (1), Mantine (1), Marowak (1), Mimikyu (1), Ninjask (1), Perrserker (1), Politoed (1), Poliwrath (1), Quagsire (1), Qwilfish (1), Relicanth (1), Scolipede (1), Scyther (1), Skuntank (1), Starmie (1), Stoutland (1), Swampert (1), Tangela (1), Tauros (1), Tentacruel (1), Togedemaru (1), Torkoal (1), Trevenant (1), Tsareena (1), Tyrantrum (1), Vanillish (1), Vikavolt (1), Wartortle (1), Whiscash (1), Xatu (1), Absol (2), Accelgor (2), Aurorus (2), Beartic (2), Chansey (2), Charjabug (2), Cofagrigus (2), Combusken (2), Cradily (2), Crustle (2), Diggersby (2), Drakloak (2), East Sea Gastrodon (2), Eldegoss (2), Escavalier (2), Exploud (2), Flareon (2), Flygon (2), Garbodor (2), Grimmsnarl (2), Gurdurr (2), Hitmonlee (2), Jolteon (2), Lurantis (2), Magneton (2), Nidoking (2), Nidoqueen (2), Piloswine (2), Sceptile (2), Sharpedo (2), Skarmory (2), Stunfisk (2), Sudowoodo (2), Togetic (2), Toxtricity (2), Unfezant (2), Wailmer (2)
 
 </details>
 
