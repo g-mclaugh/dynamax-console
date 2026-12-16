@@ -30,7 +30,33 @@ SHARED = {  # room key -> how to pull it out of run2's payload()
 def player_slice(p):
     b = p['state'].get('battle') or {}
     return {'me': b.get('me'), 'hp': b.get('hp'), 'hpmax': b.get('hpmax'), 'moves': b.get('moves'), 'party': p['state'].get('party'),
-            'dyn': (p['state'].get('fight') or {}).get('dynamax')}   # this player's own Dynamax state (ready / active)
+            'dyn': (p['state'].get('fight') or {}).get('dynamax'),   # this player's own Dynamax state (ready / active)
+            'view': player_view(p)}
+
+
+# What the console page's own advice code reads (core/logic.js): sending it lets the site run that same code for this player.
+VIEW_KEYS = ('screen', 'phase', 'fight_no', 'bosses', 'pick', 'battle', 'fight', 'party', 'swap', 'encounter', 'results', 'taken', 'lobby', 'route')
+CTL_KEYS = ('me', 'boss', 'boss_unknown', 'humans', 'allies', 'chosen', 'types', 'real', 'row')
+
+
+def player_view(p):
+    s = p['state']
+    st = {k: s.get(k) for k in VIEW_KEYS if k in s}
+    b = dict(st.get('battle') or {})
+    for k in ('t', 'msg'):
+        b.pop(k, None)            # change every frame and are not advice inputs
+    st['battle'] = b
+    f = dict(st.get('fight') or {})
+    f.pop('log', None)
+    st['fight'] = f
+    m = s.get('map') if isinstance(s.get('map'), dict) else {}
+    st['map'] = {'rows': m.get('rows')}
+    lair = m.get('lair') or {}
+    st['lair'] = {k: lair[k] for k in ('links', 'cross', 'events') if k in lair}
+    ls = s.get('lair_status') or {}
+    st['lair_status'] = {k: ls.get(k) for k in ('ok', 'final', 'why', 'busy')}
+    c = p.get('control') or {}
+    return {'state': st, 'ctl': {k: c.get(k) for k in CTL_KEYS if k in c}, 'foes': p.get('foes'), 'memo': p.get('memo')}
 
 
 def split_code(text):
@@ -47,6 +73,8 @@ class RoomShare:
         self.key = key
         self.base, self.code, self.slot, self.get_payload, self.log, self.interval = base.rstrip('/'), code, slot, get_payload, log, interval
         self.sent = {}
+        self.run_seen = None
+        self.me_t = 0.0
         self.ok = None
         self.stopped = False
         self.error = None
@@ -66,12 +94,21 @@ class RoomShare:
         p = self.get_payload()
         t = int((now or time.time()) * 1000)
         patch = {}
+        # a new run on this console: what the room holds belongs to the last one (an empty read never wipes by itself, so say so)
+        rn = p['state'].get('run_no')
+        clear = rn is not None and self.run_seen is not None and rn != self.run_seen
+        if rn is not None:
+            self.run_seen = rn
+        if clear:
+            self.sent.clear()
         for k, f in SHARED.items():
             try:
                 v = f(p)
             except Exception:
                 v = None
             if v is None or v == [] or v == {} or v == 0 or (isinstance(v, list) and all(x is None for x in v)):
+                if clear and k != 'names':
+                    patch[k] = None     # ...except at the start of a new run
                 continue        # an unread (empty) value never wipes what someone else has read
             s = json.dumps(v, sort_keys=True, default=str)
             if self.sent.get(k) != s:
@@ -82,7 +119,8 @@ class RoomShare:
             self.post('/%s/shared' % self.code, {'key': self.key, 'src': 'slot%d' % self.slot, 't': t, 'patch': patch})
         mine = player_slice(p)
         s = json.dumps(mine, sort_keys=True, default=str)
-        if self.sent.get('_me') != s:
+        if self.sent.get('_me') != s and time.time() - self.me_t >= 2.0:     # at most every 2 s: four consoles in one room share a write budget
+            self.me_t = time.time()
             self.post('/%s/player/%d' % (self.code, self.slot), {'key': self.key, 't': t, 'value': mine})
             self.sent['_me'] = s
             sent.append('player')

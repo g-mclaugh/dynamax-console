@@ -429,7 +429,15 @@ export class Advisor {
       const cv = this.value(cur, hpNow, plan, pp) * statusFactor(m.status);
       const why = this.swapWhy(cur, m.hp, cand, plan, pp);
       if (m.status) why.unshift(`their Pokémon has a status condition (${m.status.toUpperCase()})`);
-      return { member: m, cur, curValue: cv, newValue: vc, gain: vc - cv, why };
+      // at full health and full HP-bar the swap is worth this much: a swap whose gain is only the fresh HP (this is below zero)
+      // is not an upgrade, it just heals (Garrett, Dec 16: "Swap to Lickitung, slight upgrade" while it graded weaker than his Weezing)
+      const even = vc - this.value(cur, 1, plan, pp) * statusFactor(m.status);
+      const hurt = !plan.healNext && (m.hp === 'red' || m.hp === 'fainted' || (m.hp === 'yellow' && (plan.hearts ?? 4) <= 2));
+      const gain = vc - cv;
+      const fresh = gain >= 3 && even < 0 && !hurt;
+      if (fresh) why.push(`${displayName(cur)} is ahead at full health: this swap only buys fresh HP`);
+      else if (!plan.healNext && m.hp === 'green' && gain >= 3 && even < 3) why.push('their Pokémon is a little hurt, which is most of the gain');
+      return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, why };
     });
     // Only people can choose; the CPU decides at random
     const eligible = rows.filter((r) => r.member.kind !== 'cpu').sort((a, b) => b.gain - a.gain);
@@ -439,10 +447,10 @@ export class Advisor {
     // The run is planned as if every fight is won, so a bar that is only low because of this fight's damage is not a reason to swap
     // (berries and the next fights' healing cover it): a swap must also be better at full health.
     // ...unless it is badly hurt with few hearts left: then the fresh Pokemon's full HP is what keeps the run alive (Garrett, Dec 13)
-    const urgent = top && !plan.healNext && (top.member.hp === 'red' || top.member.hp === 'fainted' || (top.member.hp === 'yellow' && (plan.hearts ?? 4) <= 2));
-    if (verdict === 'take' && top && source === 'claim' && !urgent) {
-      const even = vc - this.value(top.cur, 1, plan, this.memberPP(top.member)) * statusFactor(top.member.status);
-      if (even < 3) verdict = 'maybe';
+    const urgent = !!top && top.hurt;
+    if ((verdict === 'take' || verdict === 'maybe') && top && source === 'claim' && !urgent) {
+      if (top.even < 0) verdict = 'pass';                       // only the fresh HP favors it: not worth a swap
+      else if (verdict === 'take' && top.even < 3) verdict = 'maybe';
     }
     return { cand, rows: rows.sort((a, b) => b.gain - a.gain), eligible, verdict: verdict as 'take' | 'maybe' | 'pass' | 'none', top };
   }

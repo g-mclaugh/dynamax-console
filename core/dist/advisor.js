@@ -775,16 +775,22 @@ var DMX = (() => {
         const cv = this.value(cur, hpNow, plan, pp) * statusFactor(m.status);
         const why = this.swapWhy(cur, m.hp, cand, plan, pp);
         if (m.status) why.unshift(`their Pok\xE9mon has a status condition (${m.status.toUpperCase()})`);
-        return { member: m, cur, curValue: cv, newValue: vc, gain: vc - cv, why };
+        const even = vc - this.value(cur, 1, plan, pp) * statusFactor(m.status);
+        const hurt = !plan.healNext && (m.hp === "red" || m.hp === "fainted" || m.hp === "yellow" && (plan.hearts ?? 4) <= 2);
+        const gain = vc - cv;
+        const fresh = gain >= 3 && even < 0 && !hurt;
+        if (fresh) why.push(`${displayName(cur)} is ahead at full health: this swap only buys fresh HP`);
+        else if (!plan.healNext && m.hp === "green" && gain >= 3 && even < 3) why.push("their Pok\xE9mon is a little hurt, which is most of the gain");
+        return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, why };
       });
       const eligible = rows.filter((r) => r.member.kind !== "cpu").sort((a, b) => b.gain - a.gain);
       const need = source === "claim" ? 8 : 6;
       const top = eligible[0];
       let verdict = !top ? "none" : top.gain >= need ? "take" : top.gain >= 3 ? "maybe" : "pass";
-      const urgent = top && !plan.healNext && (top.member.hp === "red" || top.member.hp === "fainted" || top.member.hp === "yellow" && (plan.hearts ?? 4) <= 2);
-      if (verdict === "take" && top && source === "claim" && !urgent) {
-        const even = vc - this.value(top.cur, 1, plan, this.memberPP(top.member)) * statusFactor(top.member.status);
-        if (even < 3) verdict = "maybe";
+      const urgent = !!top && top.hurt;
+      if ((verdict === "take" || verdict === "maybe") && top && source === "claim" && !urgent) {
+        if (top.even < 0) verdict = "pass";
+        else if (verdict === "take" && top.even < 3) verdict = "maybe";
       }
       return { cand, rows: rows.sort((a, b) => b.gain - a.gain), eligible, verdict, top };
     }

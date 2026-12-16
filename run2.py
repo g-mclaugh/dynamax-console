@@ -455,6 +455,7 @@ class Run:
                     print('map reader reset:', e)
         if getattr(self, 'map_rows', None) and getattr(self, 'fight_no', 0):
             self.save_stats()
+        self.run_no = getattr(self, 'run_no', 0) + 1      # the room clears what it holds when this changes
         self.fight_no, self.fresh, self.turn, self.in_cmd = 0, True, 0, False
         self.foes, self.bosses, self.boss_rows = {}, [], []
         self.mon_gender = {}    # Pokemon id -> 'f' / 'm' read off draft and swap cards (only species whose female looks different)
@@ -1445,7 +1446,7 @@ class Run:
             battle = dict(foe=nxt or self.foe, foe_hp=None if nxt else getattr(self, 'foe_hp', None), me=self.me, hp=self.hp, hpmax=self.hpmax, moves=moves, move_menu=v['kind'] == 'move_menu',
                           cmd_menu=v['kind'] == 'cmd_menu', max_moves=bool(v.get('maxed')) and v['kind'] == 'move_menu',
                           dynamax_pos=dict(x=S.DMAX_BTN[0], y=S.DMAX_BTN[1]), msg=self.msg, t=self.battle_t)
-        st = dict(screen=screen, updated=v['t'], seq=self.seq, fight_no=self.fight_no, bosses=self.boss_cands(b), boss_type_auto=self.auto_boss_type(),
+        st = dict(screen=screen, updated=v['t'], seq=self.seq, run_no=getattr(self, 'run_no', 0), fight_no=self.fight_no, bosses=self.boss_cands(b), boss_type_auto=self.auto_boss_type(),
                   pick=self.pick, battle=battle,
                   fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weather=getattr(self, 'weather', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
                              me_down=self.me_down(), down=sorted(self.down)),
