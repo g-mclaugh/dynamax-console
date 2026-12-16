@@ -288,6 +288,61 @@ def compare(spot, lib_pic):
     return float(cv2.matchTemplate(crop, np.ascontiguousarray(t[o:o + CORE, o:o + CORE]), cv2.TM_CCOEFF_NORMED).max()) - FALLBACK
 
 
+# Two forms with one silhouette: Basculin (red-striped) and Blue-Striped Basculin have the same body; only the fins differ. The red
+# one's side fins stick out nearly flat (spiky), the blue one's sweep up in a V (pointy). Outline matching cannot see that (2 of 6
+# right when the forms were compared with each other), but the fins' rise can: rise = how far the fin tips sit above where the fins
+# leave the body, per px out. Library, 2026-12-16: red .46/.48/.54, blue .68/.76/.91. Only 6 pictures, so it decides only when the
+# reading is clearly on one side (FORM_RED / FORM_BLUE), and only between these two.
+FORMS = ('Basculin', 'Blue-Striped Basculin')
+FORM_RED, FORM_BLUE = 0.58, 0.64
+
+
+def fin_rise(crop):
+    """The side fins' rise (see FORMS) of the silhouette above the crop's label, or None (no label, no clear shape)."""
+    try:
+        a = label_anchor(crop)
+        if a is None:
+            return None
+        w = cv2.GaussianBlur(_window(crop, a), (3, 3), 0)
+        lo, hi = float(np.median(w)), float(np.percentile(w, 99))
+        m = (w > lo + 0.45 * (hi - lo)).astype(np.uint8)
+        n, lab, st, cen = cv2.connectedComponentsWithStats(m)
+        if n < 2:
+            return None
+        mid = LEFT + 15                     # where a Pokemon stands: ~15 px right of the label's left edge
+        i = max(range(1, n), key=lambda i: st[i, 4] - 3 * abs(cen[i][0] - mid))
+        mk = lab == i
+        ys, xs = np.nonzero(mk)
+        if len(ys) < 60:
+            return None
+        width = mk.sum(1)
+        h = ys.max() - ys.min() + 1
+        tips_y = (ys[xs.argmin()] + ys[xs.argmax()]) / 2.0
+        span = xs.max() - xs.min()
+        body_w = float(np.median(width[width > 0][-max(3, h // 3):]))     # the body: the lower third
+        fins = np.nonzero(width > body_w * 1.6)[0]
+        if not len(fins):
+            return None
+        return float((fins.max() - tips_y) / max(1.0, span / 2.0 - body_w / 2.0))
+    except Exception:
+        return None
+
+
+def _forms_by_fins(crop, res):
+    """res ([(species, score)], best first) with the two Basculin forms put in the order their fins say, when both are near the top
+    and the fins are clear: the fins' form takes the higher of the two scores, the other drops 0.1 below it."""
+    d = dict(res)
+    if not all(f in d for f in FORMS) or {f for f, _ in res[:3]}.isdisjoint(FORMS) or abs(d[FORMS[0]] - d[FORMS[1]]) > 0.15:
+        return res
+    r = fin_rise(crop)
+    if r is None or FORM_RED < r < FORM_BLUE:
+        return res
+    win, lose = FORMS if r <= FORM_RED else FORMS[::-1]
+    hi = max(d[win], d[lose])
+    d[win], d[lose] = hi, round(min(d[lose], d[win], hi - 0.1), 3)
+    return sorted(d.items(), key=lambda x: -x[1])
+
+
 def load_types():
     """species (lower case) -> its types, the table Library.has_type uses: bridge/species_types.json, filled in with every rental
     from core/data.json (the table alone lacked 85 of the library's species, Barbaracle and Slowking among them, so they were
@@ -415,7 +470,8 @@ class Library:
                     v = float(cv2.matchTemplate(crop, np.ascontiguousarray(t[o:o + CORE, o:o + CORE]), cv2.TM_CCOEFF_NORMED).max())
                 best = max(best, v)
             res.append((sp, round(best, 3)))
-        return sorted(res, key=lambda x: -x[1])
+        res = sorted(res, key=lambda x: -x[1])
+        return _forms_by_fins(crop, res) if self.anchored else res
 
     def _parts(self, t):
         """parts() of library picture t, cached by object (so tools that swap lists in self.items still work)."""

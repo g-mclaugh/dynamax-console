@@ -40,4 +40,9 @@ q = lib.items[sp][0]
 assert lib.scores(q)[0][0] == sp
 lib.anchored = False
 assert lib.scores(q)[0] == (sp, 1.0)
+# the two Basculin forms share one silhouette: their fins' rise tells them apart (spots.FORMS)
+for form, red in ((spots.FORMS[0], True), (spots.FORMS[1], False)):
+    for f in sorted(glob.glob(os.path.join(ROOT, 'bridge', 'silhouettes', form, '*.png'))):
+        r = spots.fin_rise(spots._from_png(cv2.imread(f, cv2.IMREAD_GRAYSCALE)))
+        assert r is not None and (r <= spots.FORM_RED if red else r >= spots.FORM_BLUE), '%s reads %s' % (f, r)
 print('ok: label on %.0f%% of %d pictures, %d of %d shifted pictures re-anchored' % (100 * rate, len(pics), ok, n))
