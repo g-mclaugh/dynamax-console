@@ -1,0 +1,32 @@
+"""exporter.upload against the review-queue service (needs node and ../poke-utilities/server/silhouettes, or SIL_SERVER=path to its server.mjs):
+python tests/test_upload.py"""
+import os, subprocess, sys, tempfile, time, json
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'v2'))
+import exporter  # noqa: E402
+
+srv = os.environ.get('SIL_SERVER') or os.path.join(HERE, '..', '..', 'poke-utilities', 'server', 'silhouettes', 'server.mjs')
+tmp = tempfile.mkdtemp()
+env = dict(os.environ, PORT='8791', SIL_DIR=os.path.join(tmp, 'q'))
+p = subprocess.Popen(['node', srv], env=env)
+time.sleep(1)
+try:
+    sil, ex = os.path.join(tmp, 'sil'), os.path.join(tmp, 'ex')
+    os.makedirs(os.path.join(sil, 'Pikachu'))
+    open(os.path.join(sil, 'Pikachu', '01.png'), 'wb').write(b'\x89PNG fake')
+    url = 'http://127.0.0.1:8791/api/silhouettes/upload'
+    assert exporter.upload(sil, ex, 't', None, url=url)['silhouettes'] == 1
+    assert exporter.upload(sil, ex, 't', None, url=url) is None            # already sent
+    assert len(os.listdir(os.path.join(tmp, 'q', 'inbox'))) == 2           # zip + info
+    open(os.path.join(sil, 'Pikachu', '02.png'), 'wb').write(b'\x89PNG other')
+    try:
+        exporter.upload(sil, ex, 't', None, url='http://127.0.0.1:1/x')    # offline: raises, stays pending
+        raise SystemExit('should fail')
+    except Exception:
+        pass
+    assert exporter.count(sil, ex)['silhouettes'] == 1
+    assert exporter.upload(sil, ex, 't', None, url=url)['silhouettes'] == 1
+    assert not [f for f in os.listdir(ex) if f.endswith('.zip')]
+    print('ok')
+finally:
+    p.terminate()

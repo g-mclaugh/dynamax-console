@@ -11,6 +11,7 @@ import json
 import os
 import platform
 import time
+import urllib.request
 import zipfile
 
 
@@ -65,7 +66,7 @@ def count(sil_dir, exports_dir, shipped_dir=None):
     return dict(silhouettes=len(named), views=len(new) - len(named), species=len({x[0] for x in new}))
 
 
-def export(sil_dir, exports_dir, version='', shipped_dir=None):
+def export(sil_dir, exports_dir, version='', shipped_dir=None, mark=True):
     """Write exports/silhouettes_<time>.zip with every pending silhouette (and the species' type labels). Returns its path and
     the counts, or None when there is nothing new."""
     new = pending(sil_dir, exports_dir, shipped_dir)
@@ -83,10 +84,51 @@ def export(sil_dir, exports_dir, version='', shipped_dir=None):
             z.write(os.path.join(sil_dir, rel), 'silhouettes/' + rel)
         z.writestr('silhouettes/types.json', json.dumps({sp: meta[sp] for sp in species if sp in meta}, indent=1))
         z.writestr('info.json', json.dumps(info, indent=1))
+    hashes = [h for _, _, h in new]
+    if mark:
+        mark_exported(exports_dir, hashes)
+    return dict(path=path, name=name, hashes=hashes, **info['counts'])
+
+
+def mark_exported(exports_dir, hashes):
+    os.makedirs(exports_dir, exist_ok=True)
     sent = _load(os.path.join(exports_dir, 'exported.json'), [])
     with open(os.path.join(exports_dir, 'exported.json'), 'w', encoding='utf-8') as fh:
-        json.dump(sorted(set(sent) | {h for _, _, h in new}), fh)
-    return dict(path=path, name=name, **info['counts'])
+        json.dump(sorted(set(sent) | set(hashes)), fh)
+
+
+UPLOAD_URL = 'https://pokeutilities.com/api/silhouettes/upload'
+
+
+def upload_enabled(local_dir):
+    """Automatic upload is on unless the player created local/no_upload (the control page's checkbox does that)."""
+    return not os.path.exists(os.path.join(local_dir, 'no_upload'))
+
+
+def upload(sil_dir, exports_dir, version='', shipped_dir=None, url=UPLOAD_URL, min_new=1):
+    """Send everything pending to the maintainer's review queue (nothing goes into the library until it is reviewed there).
+    The zip is the same one "Export new silhouettes" makes; exported.json is only updated when the server accepted it, so a
+    failed upload (offline, server down) is simply tried again next time. Returns the counts, None when there was too little new,
+    or raises."""
+    if len(pending(sil_dir, exports_dir, shipped_dir)) < min_new:
+        return None
+    r = export(sil_dir, exports_dir, version, shipped_dir, mark=False)
+    if not r:
+        return None
+    try:
+        with open(r['path'], 'rb') as fh:
+            data = fh.read()
+        req = urllib.request.Request(url, data=data, method='POST', headers={'Content-Type': 'application/zip', 'User-Agent': 'dynamax-console/' + (version or '?')})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            if resp.status != 200:
+                raise RuntimeError('server answered %s' % resp.status)
+        mark_exported(exports_dir, r['hashes'])
+    finally:
+        try:
+            os.remove(r['path'])      # the zip was only a carrier; the manual export keeps its own
+        except OSError:
+            pass
+    return {k: r[k] for k in ('silhouettes', 'views', 'species')}
 
 
 def write_manifest(sil_dir):

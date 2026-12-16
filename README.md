@@ -110,16 +110,15 @@ Alolan Sandslash (1), Audino (1), Aurorus (1), Barbaracle (1), Basculin (1), Beh
 
 <!-- silhouette-progress:end -->
 
-## Share your silhouettes (please!)
+## Your silhouettes are shared automatically
 
-Every console learns silhouettes on its own. Sharing them makes everyone's map guesses better:
+Every console learns silhouettes on its own, and sharing them makes everyone's map guesses better. So the console sends the ones
+you have learnt (every 10 minutes while it runs) to a review queue on pokeutilities.com. Nothing to zip or upload. They only join
+the library after the maintainer has looked at them, and arrive in the next update.
 
-1. On the console, click **Export new silhouettes**. It saves a zip in the `exports` folder (the folder opens by itself) and opens
-   a new GitHub issue.
-2. Drag the zip into the issue and submit. (A free GitHub account is needed.)
-
-The zip holds only the silhouette pictures your console learnt and their names: nothing else from your PC. The button only sends
-what you have not sent before. New silhouettes are checked and added to the library in the next update.
+What is sent: the silhouette pictures your console learnt and the Pokémon names, nothing else from your PC. If you would rather not,
+untick **Send new silhouettes automatically** (beside *Export new silhouettes*). Offline or server down: it just tries again later.
+**Export new silhouettes** still makes a zip in `exports` (and opens a GitHub issue to attach it to) if you prefer to send them by hand.
 
 ## Something went wrong?
 
