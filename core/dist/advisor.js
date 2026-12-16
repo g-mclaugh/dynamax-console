@@ -1339,7 +1339,7 @@ var DMX = (() => {
       const f = c.sources[0][0], ks = c.sources.map((s) => s[1]);
       const to = [...new Set(ks.flatMap((k) => links?.[f]?.[k] ?? []))].sort((a, b) => a - b);
       const pts = ks.map((k) => pos(f, k).x).concat(to.map((t) => pos(f + 1, f === 2 ? 0 : t).x));
-      return { f, ks, to, p: { x: pts.reduce((a, b) => a + b, 0) / pts.length, y: (ys[f] + ys[f + 1]) / 2 } };
+      return { f, ks, to, id: c.id ?? 0, p: { x: pts.reduce((a, b) => a + b, 0) / pts.length, y: (ys[f] + ys[f + 1]) / 2 } };
     });
     const crossOf = (f, k) => X.findIndex((c) => c.f === f && c.ks.includes(k));
     const seg = /* @__PURE__ */ new Map();
@@ -1362,6 +1362,10 @@ var DMX = (() => {
       addSeg(a, c.p, !!best && best[f] === k && c.to.includes(best[f + 1]) && f >= cur - 1, chosen[f] === k && c.to.includes(chosen[f + 1]));
       addSeg(c.p, b, !!best && c.ks.includes(best[f]) && best[f + 1] === j && f >= cur - 1, c.ks.includes(chosen[f]) && chosen[f + 1] === j);
     }));
+    for (const c of X) for (const k of c.ks) {
+      const a = pos(c.f, k);
+      if (![...seg.values()].some((g) => g.x1 === a.x && g.y1 === a.y && g.x2 === c.p.x && g.y2 === c.p.y)) addSeg(a, c.p, false, false);
+    }
     const segments = [...seg.values()].sort((u, v) => Number(u.lit || u.walked) - Number(v.lit || v.walked));
     const marks = [], placed = /* @__PURE__ */ new Set();
     const place = (kind, m, edge) => {
@@ -1399,7 +1403,7 @@ var DMX = (() => {
       const taken2 = chosen[f] === k;
       nodes.push({ f, k, x: p.x, y: p.y, type: t || null, best: !!best && best[f] === k && f >= cur - 1, taken: taken2, gone: f < cur && chosen[f] != null && !taken2 });
     }
-    return { W, H, ys, nodes, segments, crosses: X.map((c) => ({ x: c.p.x, y: c.p.y, f: c.f, ks: c.ks, to: c.to })), marks };
+    return { W, H, ys, nodes, segments, crosses: X.map((c, i) => ({ x: c.p.x, y: c.p.y, f: c.f, ks: c.ks, to: c.to, id: inp.cross[i].id ?? i })), marks };
   }
   return __toCommonJS(entry_exports);
 })();

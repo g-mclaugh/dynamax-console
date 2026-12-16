@@ -13,7 +13,7 @@ export interface LairInput {
   types: (string | null | undefined)[][];
   /** links[f][k] = the paths of row f + 1 that path k of row f leads to (f 0-2); null until read */
   links: number[][][] | null;
-  cross: { sources: [number, number][] }[];
+  cross: { sources: [number, number][]; /** kept on the returned crossroads so an editor knows which one was tapped */ id?: number }[];
   events: LairEvent[];
   /** the advised path in each row, and the path taken in each row */
   best?: number[] | null;
@@ -30,7 +30,7 @@ export interface LairOptions {
 }
 export interface LairNode { f: number; k: number; x: number; y: number; type: string | null; best: boolean; taken: boolean; gone: boolean }
 export interface LairSegment { x1: number; y1: number; x2: number; y2: number; lit: boolean; walked: boolean }
-export interface LairCross { x: number; y: number; f: number; ks: number[]; to: number[] }
+export interface LairCross { x: number; y: number; f: number; ks: number[]; to: number[]; id: number }
 /** `edge` says which connection a mark belongs to: from path k of row f to path j of the next row; j null = from the fight up into its crossroads */
 export interface LairMark { x: number; y: number; kind: string | null; edge: { f: number; k: number; j: number | null } }
 export interface LairLayout { W: number; H: number; ys: number[]; nodes: LairNode[]; segments: LairSegment[]; crosses: LairCross[]; marks: LairMark[] }
@@ -49,7 +49,7 @@ export function layoutLair(inp: LairInput, o: LairOptions): LairLayout {
     const f = c.sources[0][0], ks = c.sources.map((s) => s[1]);
     const to = [...new Set(ks.flatMap((k) => (links?.[f]?.[k]) ?? []))].sort((a, b) => a - b);
     const pts = ks.map((k) => pos(f, k).x).concat(to.map((t) => pos(f + 1, f === 2 ? 0 : t).x));
-    return { f, ks, to, p: { x: pts.reduce((a, b) => a + b, 0) / pts.length, y: (ys[f] + ys[f + 1]) / 2 } };
+    return { f, ks, to, id: c.id ?? 0, p: { x: pts.reduce((a, b) => a + b, 0) / pts.length, y: (ys[f] + ys[f + 1]) / 2 } };
   });
   const crossOf = (f: number, k: number) => X.findIndex((c) => c.f === f && c.ks.includes(k));
 
@@ -68,6 +68,11 @@ export function layoutLair(inp: LairInput, o: LairOptions): LairLayout {
     addSeg(a, c.p, !!best && best[f] === k && c.to.includes(best[f + 1]) && f >= cur - 1, chosen[f] === k && c.to.includes(chosen[f + 1] as number));
     addSeg(c.p, b, !!best && c.ks.includes(best[f]) && best[f + 1] === j && f >= cur - 1, c.ks.includes(chosen[f] as number) && chosen[f + 1] === j);
   }));
+  // a crossroads whose way on is not known yet still shows the line into it from every fight that feeds it
+  for (const c of X) for (const k of c.ks) {
+    const a = pos(c.f, k);
+    if (![...seg.values()].some((g) => g.x1 === a.x && g.y1 === a.y && g.x2 === c.p.x && g.y2 === c.p.y)) addSeg(a, c.p, false, false);
+  }
   const segments = [...seg.values()].sort((u, v) => Number(u.lit || u.walked) - Number(v.lit || v.walked));
 
   // encounters: before a crossroads, after it, or between two fights
@@ -103,5 +108,5 @@ export function layoutLair(inp: LairInput, o: LairOptions): LairLayout {
     const taken = chosen[f] === k;
     nodes.push({ f, k, x: p.x, y: p.y, type: t || null, best: !!best && best[f] === k && f >= cur - 1, taken, gone: f < cur && chosen[f] != null && !taken });
   }
-  return { W, H, ys, nodes, segments, crosses: X.map((c) => ({ x: c.p.x, y: c.p.y, f: c.f, ks: c.ks, to: c.to })), marks };
+  return { W, H, ys, nodes, segments, crosses: X.map((c, i) => ({ x: c.p.x, y: c.p.y, f: c.f, ks: c.ks, to: c.to, id: inp.cross[i].id ?? i })), marks };
 }
