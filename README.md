@@ -116,7 +116,9 @@ Every console learns silhouettes on its own, and sharing them makes everyone's m
 you have learnt (every 10 minutes while it runs) to a review queue on pokeutilities.com. Nothing to zip or upload. They only join
 the library after the maintainer has looked at them, and arrive in the next update.
 
-What is sent: the silhouette pictures your console learnt and the Pokémon names, nothing else from your PC. If you would rather not,
+What is sent: the silhouette pictures your console learnt and the Pokémon names, nothing else from your PC. That includes the spots
+you did not fight: at the end of a run each one goes under the library's best guess (or *Unknown*), marked *not fought*, for the
+maintainer to confirm or rename. Those are never used for matching on your PC. If you would rather not,
 untick **Send new silhouettes automatically** (beside *Export new silhouettes*). Offline or server down: it just tries again later.
 **Export new silhouettes** still makes a zip in `exports` (and opens a GitHub issue to attach it to) if you prefer to send them by hand.
 
@@ -169,7 +171,8 @@ went wrong) and attach it to an issue, together with `diag\reader2_log.jsonl`.
 
 **Double-click `review.bat`.** It opens a page that downloads the review queue (with the admin token from the `DYNAMAX_ADMIN_TOKEN` environment variable, or, without
 one, it asks once for the token in `/opt/poke-utilities/silhouettes/admin-token` on the server and keeps it in `local\admin-token`), shows every new silhouette to
-Keep, Reject (wrong or too blurry) or rename, and then **Finish review** imports what you kept, takes the reviewed zips off the server queue, refreshes the
+Keep, Reject (wrong or too blurry) or rename (cards marked *not fought* are a console's guess, not a foe that was met; an *Unknown* one needs a
+name before it can be kept), and then **Finish review** imports what you kept, takes the reviewed zips off the server queue, refreshes the
 progress table below and runs the library self-check. **Commit & push to main** ships it. Close the black window when you are done.
 
 **To check the silhouettes already in the library, double-click `audit.bat`.** It matches every library picture against all the others,

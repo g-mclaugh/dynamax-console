@@ -20,9 +20,31 @@ def sha1(path):
         return hashlib.sha1(fh.read()).hexdigest()
 
 
+UNCONFIRMED = '_unconfirmed'
+
+
+def arc(rel):
+    """Where a file goes in the zip, under silhouettes/: an unconfirmed picture (_unconfirmed/<Guess>/guess_*.png) goes in as
+    <Guess>/guess_*.png, the one shape the queue accepts besides <Species>/NN.png and <Species>/_views/*.png."""
+    return rel[len(UNCONFIRMED) + 1:] if rel.startswith(UNCONFIRMED + '/') else rel
+
+
+def is_unconfirmed(rel):
+    return os.path.basename(rel).startswith('guess_')
+
+
 def library_files(sil_dir, views=True):
-    """(species, relative path) of every silhouette png: <Species>/NN.png and, with views, <Species>/_views/*.png."""
+    """(species, relative path) of every silhouette png: <Species>/NN.png and, with views, <Species>/_views/*.png and the pictures
+    of spots nobody fought, _unconfirmed/<guess or Unknown>/guess_*.png (review only: never matched with)."""
     out = []
+    ud = os.path.join(sil_dir, UNCONFIRMED)
+    if views and os.path.isdir(ud):
+        for sp in sorted(os.listdir(ud)):
+            d = os.path.join(ud, sp)
+            if os.path.isdir(d):
+                for f in sorted(os.listdir(d)):
+                    if f.endswith('.png'):
+                        out.append((sp, '%s/%s/%s' % (UNCONFIRMED, sp, f)))
     for sp in sorted(os.listdir(sil_dir)):
         d = os.path.join(sil_dir, sp)
         if sp.startswith('_') or not os.path.isdir(d):
@@ -62,8 +84,10 @@ def pending(sil_dir, exports_dir, shipped_dir=None):
 
 
 def _counts(new):
-    named = [x for x in new if '/_views/' not in x[1]]
-    return dict(silhouettes=len(named), views=len(new) - len(named), species=len({x[0] for x in new}))
+    views = [x for x in new if '/_views/' in x[1]]
+    unconf = [x for x in new if is_unconfirmed(x[1])]
+    named = [x for x in new if x not in views and x not in unconf]
+    return dict(silhouettes=len(named), views=len(views), unconfirmed=len(unconf), species=len({x[0] for x in named + views}))
 
 
 def count(sil_dir, exports_dir, shipped_dir=None):
@@ -81,12 +105,12 @@ def export(sil_dir, exports_dir, version='', shipped_dir=None, mark=True, new=No
     name = 'silhouettes_%s%s.zip' % (time.strftime('%Y%m%d_%H%M%S'), suffix)
     path = os.path.join(exports_dir, name)
     meta = _load(os.path.join(sil_dir, 'types.json'), {})
-    species = sorted({sp for sp, _, _ in new})
+    species = sorted({sp for sp, rel, _ in new if not is_unconfirmed(rel)})
     info = dict(made=time.strftime('%Y-%m-%d %H:%M'), console=version, python=platform.python_version(),
                 counts=_counts(new), species=species)
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for sp, rel, _ in new:
-            z.write(os.path.join(sil_dir, rel), 'silhouettes/' + rel)
+            z.write(os.path.join(sil_dir, rel), 'silhouettes/' + arc(rel))
         z.writestr('silhouettes/types.json', json.dumps({sp: meta[sp] for sp in species if sp in meta}, indent=1))
         z.writestr('info.json', json.dumps(info, indent=1))
     hashes = [h for _, _, h in new]
@@ -147,7 +171,7 @@ def drop_views(sil_dir, items):
     silhouettes stay (the console matches with them; spots.prune_local drops them once an update ships them)."""
     gone = 0
     for _, rel, _ in items:
-        if '/_views/' not in rel:
+        if '/_views/' not in rel and not is_unconfirmed(rel):
             continue
         try:
             os.remove(os.path.join(sil_dir, rel))
@@ -155,10 +179,11 @@ def drop_views(sil_dir, items):
         except OSError:
             pass
     for sp in {x[0] for x in items}:
-        try:
-            os.rmdir(os.path.join(sil_dir, sp, '_views'))     # only if now empty
-        except OSError:
-            pass
+        for d in (os.path.join(sil_dir, sp, '_views'), os.path.join(sil_dir, UNCONFIRMED, sp)):
+            try:
+                os.rmdir(d)     # only if now empty
+            except OSError:
+                pass
     return gone
 
 

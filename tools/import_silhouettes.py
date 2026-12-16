@@ -61,13 +61,16 @@ def merge(zips, dry, decisions=None):
                     continue
                 parts = n.split('/')[1:]
                 sp, view = canon(parts[0]), len(parts) == 3 and parts[1] == '_views'     # an older console's name: today's
+                if exporter.is_unconfirmed(n) and decisions is None:
+                    rejected += 1     # a spot nobody fought, under a guessed name: only ever imported as confirmed in the review
+                    continue
                 if decisions is not None:
                     if view:        # views follow their species: kept when one of its silhouettes was confirmed under that name
                         if sp not in {v for v in decisions.values() if v}:
                             continue
                     else:
                         want = decisions.get(os.path.basename(zp) + '/' + n)
-                        if not want:
+                        if not want or (exporter.is_unconfirmed(n) and canon(want) == 'Unknown'):
                             rejected += 1
                             continue
                         sp = canon(want)
@@ -93,6 +96,11 @@ def merge(zips, dry, decisions=None):
                     os.makedirs(d, exist_ok=True)
                     with open(out, 'wb') as fh:
                         fh.write(data)
+                if exporter.is_unconfirmed(n) and not dry:      # its spot's type is in its name: guess_<run>_<spot>_<type>.png
+                    lab = os.path.basename(n)[:-4].rsplit('_', 1)[-1].lower()
+                    if lab and lab != 'x':
+                        cur = meta.setdefault(sp, [])
+                        cur.extend([lab] if lab not in cur else [])
                 key = sp + (' (views)' if view else '')
                 added[key] = added.get(key, 0) + 1
             for sp, labs in ((canon(k), v) for k, v in labels.items()):

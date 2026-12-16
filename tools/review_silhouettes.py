@@ -23,6 +23,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SIL = os.path.join(ROOT, 'bridge', 'silhouettes')
+UNKNOWN = 'Unknown'     # the name a console gives a spot nobody fought when the library had no confident guess
 sys.path.insert(0, os.path.join(ROOT, 'v2'))
 sys.path.insert(0, os.path.join(ROOT, 'bridge'))
 import exporter  # noqa: E402
@@ -46,7 +47,9 @@ def collect(zips):
                     continue
                 seen.add(h)
                 items.append({'key': os.path.basename(zp) + '/' + n, 'species': parts[1], 'png': data, 'known': parts[1] in names,
-                              'label': sil_picker.label_of(data)})
+                              'label': sil_picker.label_of(data),
+                              # a spot nobody fought: the name is the console's best guess (Unknown: none), not a fight's foe
+                              'unconfirmed': exporter.is_unconfirmed(n)})
                 items[-1]['unread'] = sil_picker.unreadable(data)
     sil_picker.save_cache()
     return items
@@ -90,15 +93,20 @@ def page(items, sprites=False):
 
     def disagrees(it):
         g = it.get('guess')
-        return (not it['known']) or it.get('unread') or wrong_type(it) or (g is not None and g[0][0] != it['species'])
-    items.sort(key=lambda i: (not disagrees(i), i['species']))
+        return (not it['known'] and not it.get('unconfirmed')) or it.get('unread') or wrong_type(it) or \
+            (g is not None and g[0][0] != it['species'] and it['species'] != UNKNOWN)
+    items.sort(key=lambda i: (bool(i.get('unconfirmed')), not disagrees(i), i['species']))
     cards = []
     for i, it in enumerate(items):
         g = it.get('guess')
         gtxt = '' if not g else 'library guess%s: %s %.2f' % (' (%s-type only)' % it['label'].upper() if it.get('label') else '', g[0][0], g[0][1])
         ref = reference(it['species'])
         flag = ' flag' if disagrees(it) else ''
-        warn = '' if it['known'] else '<div class="w">not a rental/boss name we know</div>'
+        warn = '' if it['known'] or it.get('unconfirmed') else '<div class="w">not a rental/boss name we know</div>'
+        if it.get('unconfirmed'):
+            warn += ('<div class="w">nobody fought this spot and the library had no confident guess: pick the name, or Reject</div>'
+                     if it['species'] == UNKNOWN else
+                     '<div class="w">nobody fought this spot: the name is the console\'s silhouette guess, not a foe that was met</div>')
         if wrong_type(it):
             warn += '<div class="w">the spot is %s-type, but %s is %s</div>' % (it['label'].upper(), html.escape(it['species']),
                                                                                '/'.join(types[it['species']]))
@@ -106,16 +114,21 @@ def page(items, sprites=False):
         if it.get('unread'):     # its type cannot be checked: bad data, tossed
             warn += '<div class="w">the type label cannot be read (cut off at the edge?): rejected, it cannot be checked</div>'
         badge = '<span class="b">library disagrees</span>' if disagrees(it) else ''
+        if it.get('unconfirmed'):
+            badge += '<span class="b nf">not fought</span>'
         old = ('<figure><img src="%s" class="ref"><figcaption>EXISTING &middot; library picture of %s</figcaption></figure>' % (
             ref, html.escape(it['species']))) if ref else \
-            '<figure><div class="none">no library picture of %s yet</div><figcaption>EXISTING</figcaption></figure>' % html.escape(it['species'])
+            ('<figure><div class="none">no name yet: compare with the library guess below</div><figcaption>EXISTING</figcaption></figure>'
+             if it['species'] == UNKNOWN else
+             '<figure><div class="none">no library picture of %s yet</div><figcaption>EXISTING</figcaption></figure>' % html.escape(it['species']))
         cards.append(
             '<div class="c%s" data-key="%s" data-sp="%s"><div class="t">%s %s</div>%s'
             '<div class="p"><figure><img src="%s"><figcaption class="nw">NEW &middot; shared by a console</figcaption></figure>%s</div>'
             '<div class="g">%s%s</div><div class="pkw"><div class="pk" data-type="%s"></div><input type="hidden" class="re"></div>'
             '<div class="btns"><button class="k">Keep</button><button class="r" title="leave it out of the library">Reject (wrong or too blurry)</button>'
             '<span class="s"></span></div></div>' % (
-                ' unread' if it.get('unread') else '', html.escape(it['key'], True), html.escape(it['species'], True),
+                (' unread' if it.get('unread') else '') + (' unconf' if it.get('unconfirmed') else ''), html.escape(it['key'], True),
+                html.escape(it['species'], True),
                 html.escape(it['species']), badge, warn, b64(it['png']),
                 old, lab, html.escape(gtxt), html.escape(it.get('label') or '', True)))
     spr = '<script>window.PK_SPRITE=n=>"/sprite?sp="+encodeURIComponent(n)</script>' if sprites else ''
@@ -128,7 +141,7 @@ PAGE = '''<!doctype html><meta charset="utf-8"><title>Review silhouettes</title>
 .c{background:#2a2a34;border:3px solid #3a3a48;border-radius:8px;padding:8px;width:340px}
 .c.keep{border-color:#3fa66b}.c.rej{border-color:#c0392b}.c.rej .p{opacity:.4}
 .t{font-weight:700;font-size:16px}.b{font-size:12px;font-weight:600;color:#1b1b22;background:#e8a33d;border-radius:4px;padding:1px 6px;margin-left:6px}
-.w{color:#e8a33d}.c.unread .btns button:disabled{opacity:.5;cursor:not-allowed}.p{display:flex;gap:6px;margin:6px 0}figure{margin:0;width:150px}
+.w{color:#e8a33d}.b.nf{background:#7fc4ff}.c.unread .btns button:disabled{opacity:.5;cursor:not-allowed}.p{display:flex;gap:6px;margin:6px 0}figure{margin:0;width:150px}
 .p img,.none{width:150px;height:150px;background:#000;display:block}.none{display:flex;align-items:center;justify-content:center;text-align:center;color:#888;font-size:12px}
 figcaption{font-size:11px;color:#aaa;margin-top:3px}figcaption.nw{color:#7fc4ff;font-weight:700}.p figure:first-child img{outline:2px solid #7fc4ff}
 .g{color:#aaa;min-height:18px}.lb{font-size:12px;color:#ccc}.pkw{margin:4px 0}
@@ -152,7 +165,9 @@ function upd(){let k=0,r=0;cs.forEach(c=>{show(c);if(c.dataset.d==='keep')k++;if
 cs.forEach(c=>{try{const v=JSON.parse(localStorage.getItem(K(c))||'{}');c.dataset.d=v.d||'';c.querySelector('.re').value=v.re||''}catch(e){}
  if(c.classList.contains('unread')){c.dataset.d='rej';c.querySelector('.re').value='';c.querySelector('.k').disabled=true;c.querySelector('.r').disabled=true;
   c.querySelector('.k').title='its type label cannot be read, so it cannot be checked';c.querySelector('.pkw').hidden=true;return}
- c.querySelector('.k').onclick=()=>{c.dataset.d=c.dataset.d==='keep'?'':'keep';save(c);upd()};
+ c.querySelector('.k').onclick=()=>{
+  if(c.dataset.d!=='keep'&&c.dataset.sp==='Unknown'&&!c.querySelector('.re').value.trim()){c.querySelector('.s').textContent='pick the name first';return}
+  c.dataset.d=c.dataset.d==='keep'?'':'keep';save(c);upd()};
  c.querySelector('.r').onclick=()=>{c.dataset.d=c.dataset.d==='rej'?'':'rej';save(c);upd()};
  c.querySelector('.re').addEventListener('input',e=>{if(e.target.value)c.dataset.d='keep';save(c);upd()})});   // picking a name keeps it under that name
 function decisions(){const d={};cs.forEach(c=>{if(c.dataset.d==='rej')d[c.dataset.key]=null;else if(c.dataset.d==='keep')d[c.dataset.key]=c.querySelector('.re').value.trim()||c.dataset.sp});return d}

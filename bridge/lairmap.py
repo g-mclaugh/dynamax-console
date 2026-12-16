@@ -105,6 +105,7 @@ class Stitcher:
         self.fed, self.t_first, self.t_last = 0, None, None   # frames fed and when (to log how fast the scroll was seen)
         self.spot_crops = {}   # (row, path) -> silhouette, set by a successful read; never the last run's (they were saved under
                                # this run's foes when this run's map was not read: Togedemaru's picture as Basculin, Dec 15)
+        self.view_crops = {}   # (row, path) -> the spot's clear views combined (spots.combine), set by the console as views come in
         self._placed = False
         self.key_odo, self.key_epoch = None, None     # odometer position / epoch of the last keyframe (add_key)
         self.odo_only, self.t_done = 0, None

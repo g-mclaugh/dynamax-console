@@ -446,6 +446,8 @@ class Run:
 
     def new_run(self):
         if hasattr(self, 'fight_no'):       # not at start-up: the map reader's lair and the read status belong to the last run
+            queue_unfought(dict(self.chosen or {}), self.fight_no)
+            views_reset()
             LAIR.update(ok=None, why='', final=False, busy=False, t=0.0)
             nr = getattr(BSTATE.get('state'), 'new_run', None)
             if nr:
@@ -2111,7 +2113,36 @@ BSTATE = {'state': None}
 LAIR = dict(busy=False, ok=None, why='', t=0.0, final=False)
 
 
-VIEWS = dict(pic=None, spots=[], tag=None, n={}, acc={}, t=0.0, busy=False)
+VIEWS = dict(pic=None, spots=[], tag=None, n={}, clear={}, dirty=set(), t=0.0, busy=False)
+VIEWS_LOCK = threading.Lock()
+VIEWS_AT = (3, 5, 8, 12, 20, 40)    # a spot is matched again when its clear views (label found) reach one of these counts
+
+
+def views_reset():
+    """A new run: nothing of the last run's lair may be cropped, filed or named under this run's fights (a run whose map was not
+    read kept the last one's spots and run tag, and its fights then filed that run's views of unfought spots under their foes:
+    Basculin views as Golduck, Crustle's as Galarian Mr. Mime)."""
+    with VIEWS_LOCK:
+        VIEWS.update(pic=None, spots=[], tag=None, n={}, clear={}, dirty=set(), t=0.0)
+
+
+def views_push():
+    """Combine the clear views of every spot that got new ones and let the map reader match those spots again (route and guesses
+    follow). A spot needs spots.COMBINE_MIN clear views that show their type label."""
+    st = BSTATE.get('state')
+    if st is None or not getattr(st, 'set_views', None):
+        return
+    with VIEWS_LOCK:
+        keys, VIEWS['dirty'] = VIEWS['dirty'], set()
+        todo = {key: list(VIEWS['clear'].get(key) or []) for key in keys}
+        sp = [list(x) for x in VIEWS['spots']]
+    out = {}
+    for key, cs in todo.items():
+        c = spots.combine([x[0] for x in cs], anchors=[x[1] for x in cs])
+        if c is not None:
+            out[key] = c
+    if out:
+        st.set_views(out, sp)
 
 
 def views_start(st, res):
@@ -2120,10 +2151,12 @@ def views_start(st, res):
         pic = st.picture()
         if pic is None:
             return
-        VIEWS.update(pic=cv2.cvtColor(pic, cv2.COLOR_BGR2GRAY), spots=[s_ for s_ in res.get('spots_xy') or [] if s_[0] < 3],
-                     tag=None, n={}, acc={}, t=0.0)
+        with VIEWS_LOCK:
+            VIEWS.update(pic=cv2.cvtColor(pic, cv2.COLOR_BGR2GRAY), spots=[s_ for s_ in res.get('spots_xy') or [] if s_[0] < 3],
+                         tag=None, n={}, clear={}, dirty=set(), t=0.0)
         for y, img in list(getattr(st, 'kept', []))[::2]:
             view_crops(img, y - st.mn, src='scroll')
+        views_push()
     except Exception as e:
         print('silhouette views:', e)
 
@@ -2168,8 +2201,14 @@ def view_crops(img960, top, src='route'):
         os.makedirs(d, exist_ok=True)
         cv2.imwrite(os.path.join(d, '%d%s_%s_%03d_%s.png' % (f + 1, 'ABCD'[k], src, n + 1, 'clear' if clear else 'part')), SP._to_png(c))
         if clear:
-            a, m = VIEWS['acc'].get(key, (None, 0))
-            VIEWS['acc'][key] = (c if a is None else a + c, m + 1)
+            c32 = c.astype(np.float32)
+            a = spots.label_anchor(c32)
+            if a is not None:
+                with VIEWS_LOCK:
+                    lst = VIEWS['clear'].setdefault(key, [])
+                    lst.append((c32, a))
+                    if len(lst) in VIEWS_AT:
+                        VIEWS['dirty'].add(key)
 
 
 def views_route(img):
@@ -2184,10 +2223,50 @@ def views_route(img):
         _, sc, _, loc = cv2.minMaxLoc(r)
         if sc >= 0.55:
             view_crops(im, loc[1] - 120)
+            views_push()      # a clearer look at a spot mid-run: match it again
     except Exception as e:
         print('route views:', e)
     finally:
         VIEWS['busy'] = False
+
+
+UNCONFIRMED = os.path.join(LOCAL_SIL, '_unconfirmed')     # spots nobody fought: sent for review, never matched with here
+
+
+def queue_unfought(chosen, fights):
+    """The run is over: every fight spot it did not fight still had a Pokemon on it. Keep its clearest picture for the review queue
+    under the library's guess (silhouettes/_unconfirmed/<guess or Unknown>/guess_<run>_<spot>.png): the maintainer confirms or
+    renames it in review.bat, and only then does it join the library. Only with this run's own map read, and never a spot whose
+    fight was met (its picture is already saved under the foe) or a row whose fight could not be placed on a path."""
+    try:
+        if getattr(A, 'replay', None) or not fights:
+            return
+        st = BSTATE.get('state')
+        pics = st.spot_pictures() if st is not None and getattr(st, 'spot_pictures', None) else {}
+        if not pics:
+            return
+        tag = VIEWS.get('tag') or view_tag()
+        n = 0
+        for (f, k), d in sorted(pics.items()):
+            if f < fights and str(f) not in chosen:
+                continue          # fought, but which spot is not known: any of that row's pictures may be the foe's
+            if chosen.get(str(f)) == k or d.get('pic') is None:
+                continue
+            g = type_fit(d.get('guesses') or [], d.get('type'))
+            top = g[0] if g else None
+            lead = top['score'] - g[1]['score'] if top and len(g) >= 2 else 1.0
+            name = top['name'] if top and top['score'] >= GUESS_MIN and lead >= GUESS_LEAD else 'Unknown'
+            name = ''.join(ch for ch in name if ch.isalnum() or ch in " -'.").strip() or 'Unknown'    # as the library names folders
+            out = os.path.join(UNCONFIRMED, name)
+            os.makedirs(out, exist_ok=True)
+            cv2.imwrite(os.path.join(out, 'guess_%s_%d%s_%s.png' % (tag, f + 1, 'ABCD'[k], (d.get('type') or 'x').lower())),
+                        spots._to_png(d['pic']))
+            n += 1
+        if n:
+            print('silhouettes of %d spots not fought kept for review (under the library\'s guess)' % n)
+            event('unfought_queued', n=n, tag=tag)
+    except Exception as e:
+        print('unfought spots:', e)
 
 
 def views_named(f, k, species, tag=None):
@@ -2761,7 +2840,7 @@ def upload_loop():
                 r = exporter.upload(LOCAL_SIL, os.path.join(HERE, 'exports'), VERSION, SHIPPED_SIL)
                 if r:
                     UPLOAD.update(last=time.strftime('%H:%M'), error=r.get('error'), sent=UPLOAD['sent'] + r['silhouettes'])
-                    print('silhouettes sent for review: %d (%d views)' % (r['silhouettes'], r['views']))
+                    print('silhouettes sent for review: %d (%d views, %d of spots not fought)' % (r['silhouettes'], r['views'], r.get('unconfirmed', 0)))
         except Exception as e:
             UPLOAD['error'] = str(e)[:120]      # offline or server down: tried again next time
         time.sleep(600)

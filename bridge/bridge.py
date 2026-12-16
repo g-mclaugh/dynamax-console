@@ -973,12 +973,67 @@ def main():
             if lib.refused:
                 print('silhouette not saved: %s (spot %d%s): %s' % (name, f + 1, 'ABCD'[k], lib.refused))
             return False
-        res = lair['res']
-        if res is not None:
-            res['scores'] = {key: lib.scores(cc) for key, cc in stitch.spot_crops.items()}
         print('silhouette saved: %s (spot %d%s)' % (name, f + 1, 'ABCD'[k]))
+        v = getattr(stitch, 'view_crops', {}).get((f, k))
+        n0 = sum(len(x) for x in lib.items.values())
+        if v is not None and lib.add(name, v, spot_types().get((f, k))) and sum(len(x) for x in lib.items.values()) > n0:
+            # the clearer combined picture too (lib.add skips it when it is a near-copy of one the species has)
+            print('silhouette saved: %s (spot %d%s, its clear views combined)' % (name, f + 1, 'ABCD'[k]))
+        rescore()
         return True
     state.label = label
+
+    def spot_scores(key):
+        """One spot's library scores: its scroll picture and its combined clear views, each species at its better score."""
+        c = getattr(stitch, 'spot_crops', {}).get(key)
+        v = getattr(stitch, 'view_crops', {}).get(key)
+        return spots.merge_scores(lib.scores(c) if c is not None else [], lib.scores(v) if v is not None else [])
+
+    def rescore(keys=None):
+        """Match the spots again (the library grew, or a spot has a clearer picture): the route and the guesses follow at once."""
+        res = lair['res']
+        if not (res and res.get('ok')):
+            return
+        sc = dict(res.get('scores') or {})
+        for key in (keys if keys is not None else getattr(stitch, 'spot_crops', {}).keys()):
+            sc[key] = spot_scores(key)
+        res['scores'] = sc
+
+    def set_views(views, spots_xy):
+        """The console combined each spot's clear views ({(f, k): picture}) for the read whose spots are spots_xy: match those spots
+        again with them. Ignored when that read is no longer the current one (a new run, or the second read moved the spots)."""
+        res = lair['res']
+        if not (res and res.get('ok')) or [list(x) for x in res.get('spots_xy') or [] if x[0] < 3] != [list(x) for x in spots_xy]:
+            return False
+        types = spot_types()
+        top = lambda key: (lib.match((res.get('scores') or {}).get(key) or [], types.get(key), top=1) or [(None, 0)])[0]
+        before = {key: top(key) for key in views}
+        vc = dict(getattr(stitch, 'view_crops', {}))
+        vc.update(views)
+        stitch.view_crops = vc
+        rescore(list(views))
+        for key in sorted(views):
+            (n0, s0), (n1, s1) = before[key], top(key)
+            if n1 != n0 or abs(s1 - s0) >= 0.05:
+                print('spot %d%s, clearer views: %s %.2f (was %s %.2f)' % (key[0] + 1, 'ABCD'[key[1]], n1, s1, n0, s0))
+        return True
+    state.set_views = set_views
+
+    def spot_pictures():
+        """For the run's end: every fight spot of this run's read, {(f, k): dict(pic, type, guesses)} with the clearest picture
+        (combined clear views, else the scroll's) and the library's best few that can have the spot's type. {} without a read."""
+        res = lair['res']
+        if not (res and res.get('ok')):
+            return {}
+        types = spot_types()
+        out = {}
+        for key, c in getattr(stitch, 'spot_crops', {}).items():
+            v = getattr(stitch, 'view_crops', {}).get(key)
+            sc = (res.get('scores') or {}).get(key) or spot_scores(key)
+            out[key] = dict(pic=v if v is not None else c, type=types.get(key),
+                            guesses=[dict(name=n, score=s_) for n, s_ in lib.match(sc, types.get(key))])
+        return out
+    state.spot_pictures = spot_pictures
     state.lib = lib     # the console moves a silhouette when a foe's form turns out wrong (it reloads this)
 
     def new_run():
@@ -986,6 +1041,7 @@ def main():
         tracker.reset()
         lair['res'] = None
         stitch.spot_crops = {}      # the last run's pictures: if this run's scroll is missed they must not be saved under its foes
+        stitch.view_crops = {}
         mapsave['run'] = None
     state.new_run = new_run
     threading.Thread(target=serve, args=(state, a.host, a.port), daemon=True).start()
