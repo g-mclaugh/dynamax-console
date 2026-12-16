@@ -26,6 +26,8 @@ class RoomShare:
         self.base, self.code, self.slot, self.get_payload, self.log, self.interval = base.rstrip('/'), code, slot, get_payload, log, interval
         self.sent = {}
         self.ok = None
+        self.stopped = False
+        self.error = None
 
     def post(self, path, body):
         req = urllib.request.Request(self.base + '/api/rooms' + path, data=json.dumps(body, default=str).encode(), method='POST')
@@ -64,18 +66,26 @@ class RoomShare:
         return sent
 
     def run(self):
-        while True:
+        while not self.stopped:
             try:
                 self.step()
                 if self.ok is not True:
                     self.log('room %s: sharing' % self.code)
                 self.ok = True
+                self.error = None
             except Exception as e:
+                self.error = str(e)
                 if self.ok is not False:
                     self.log('room %s: cannot reach the server (%s); will keep trying' % (self.code, e))
                 self.ok = False
                 self.sent.clear()       # resend everything once it is back
             time.sleep(self.interval)
+
+    def stop(self):
+        self.stopped = True
+
+    def status(self):
+        return {'code': self.code, 'slot': self.slot, 'ok': self.ok, 'error': self.error, 'url': self.base}
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()

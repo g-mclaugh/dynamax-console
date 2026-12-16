@@ -172,8 +172,25 @@
     <div class="grow"></div>
     <div class="pill" id="scr"></div>
     <div class="pill" id="conn"><span class="dot"></span>connecting…</div>
+    <button id="roomBtn" title="Share this run with the others in your raid">Room</button>
     <button class="danger" id="newrun">New run</button>
   </header>
+  <div id="roomBox" style="display:none;position:absolute;right:28px;top:84px;z-index:20;width:360px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.5)">
+    <div id="roomOff">
+      <div class="dim" style="font-size:14px;margin-bottom:10px">Share your reads with the others in your raid. Each player of the party picks their own slot.</div>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span class="dim">I am player</span>
+        <select id="roomSlot" style="width:auto"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></div>
+      <button id="roomNew" style="width:100%;margin-bottom:10px">Start a new room</button>
+      <div style="display:flex;gap:8px"><input id="roomCode" maxlength="5" placeholder="CODE" style="flex:1;font:inherit;font-size:18px;letter-spacing:.2em;text-transform:uppercase;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px"><button id="roomJoin">Join</button></div>
+    </div>
+    <div id="roomOn" style="display:none">
+      <div class="dim" style="font-size:14px">Room code (give it to your party)</div>
+      <div id="roomShow" style="font-size:40px;font-weight:800;letter-spacing:.25em;margin:4px 0"></div>
+      <div id="roomMsg" class="dim" style="font-size:14px;margin-bottom:10px"></div>
+      <button id="roomLeave" class="danger" style="width:100%">Leave room</button>
+    </div>
+    <div id="roomErr" style="color:#ffb3c2;font-size:14px;margin-top:8px"></div>
+  </div>
   <main>
     <div class="col">
       <section class="panel now"><h3>Right now <span class="tag" id="nowTag"></span></h3><div id="now" style="height:calc(100% - 30px)"></div></section>
@@ -561,7 +578,26 @@ function opts(sel, list, cur, blank) {
   sel.innerHTML = `<option value="">${esc(blank)}</option>` + list.map((m) => `<option value="${m.id}" ${m.id === cur ? 'selected' : ''}>${esc(fullName(m))}${m.gmax ? ' (G-Max)' : ''}</option>`).join('');
 }
 
+// Room panel: sharing is done by run2.py (v2/room.py); this only starts, joins and leaves
+const roomPost = async (b) => {
+  $('roomErr').textContent = '';
+  const r = await fetch('/api/room', { method: 'POST', body: JSON.stringify(b) });
+  if (!r.ok) $('roomErr').textContent = (await r.json()).error || 'could not do that';
+};
+$('roomBtn').onclick = () => { const b = $('roomBox'); b.style.display = b.style.display === 'none' ? 'block' : 'none'; };
+$('roomNew').onclick = () => roomPost({ action: 'new', slot: +$('roomSlot').value });
+$('roomJoin').onclick = () => roomPost({ action: 'join', code: $('roomCode').value, slot: +$('roomSlot').value });
+$('roomLeave').onclick = () => roomPost({ action: 'leave' });
+function renderRoom() {
+  if (!j) return;
+  const r = j.room;
+  $('roomOff').style.display = r ? 'none' : 'block'; $('roomOn').style.display = r ? 'block' : 'none';
+  $('roomBtn').textContent = r ? 'Room ' + r.code : 'Room';
+  $('roomBtn').classList.toggle('on', !!(r && r.ok));
+  if (r) { $('roomShow').textContent = r.code; $('roomMsg').textContent = r.ok === false ? 'Cannot reach the server (' + (r.error || '') + '); trying again.' : r.ok ? 'Sharing as player ' + (r.slot + 1) + '.' : 'Connecting…'; }
+}
 function render() {
+  renderRoom();
   if (!j || !data) return;
   const s = j.state; ctl = j.control;
   // header

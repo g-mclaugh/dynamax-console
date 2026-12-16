@@ -2463,6 +2463,31 @@ def newest_lair():
     return max(fs, key=os.path.getmtime) if fs else None
 
 
+# ---- room sharing (v2/room.py); started from the page's Room panel or the --room flags ------------------------------------------
+SHARE = None
+
+
+def room_set(action, code=None, slot=0, url=None):
+    global SHARE
+    import room as room_mod
+    if SHARE:
+        SHARE.stop()
+        SHARE = None
+    if action in ('new', 'join'):
+        code = (code or '').strip().upper()
+        if action == 'join' and not code:
+            raise ValueError('type the room code first')
+        share = room_mod.RoomShare(url or A.room_url, code, int(slot), payload, log=lambda m: print(m, flush=True))
+        if action == 'new':
+            print('Room code: %s   (others join with it)' % share.create(), flush=True)
+        share.start()
+        SHARE = share
+
+
+def room_status():
+    return SHARE.status() if SHARE else None
+
+
 # ---- web ----------------------------------------------------------------------------------------------------------------------
 def payload():
     b = bridge_snapshot()
@@ -2482,7 +2507,7 @@ def payload():
     lf = newest_lair()
     return dict(state=s, control=ctl, foes=foes, memo=memo, items={}, now=time.time(), seq=seq,
                 v2=dict(kind=v['kind'], cursor=v.get('cursor'), maxed=v.get('maxed'), dmax=v.get('dmax'), fps=round(FRAMES.fps, 1), src=FRAMES.src, n=FRAMES.n),
-                lair_img=int(os.path.getmtime(lf)) if lf else None)
+                lair_img=int(os.path.getmtime(lf)) if lf else None, room=room_status())
 
 
 def start_web():
@@ -2651,6 +2676,14 @@ def start_web():
                     self._send(200, dict(ok=True, made=r))
                 except Exception as e:
                     self._send(500, {'error': str(e)})
+            elif p == '/api/room':
+                try:
+                    b = json.loads(body)
+                    room_set(b.get('action'), b.get('code'), b.get('slot', 0))
+                except Exception as e:
+                    self._send(400, {'error': str(e)})
+                    return
+                self._send(200, room_status() or {'code': None})
             elif p == '/api/control':
                 try:
                     RUN.patch(json.loads(body))
@@ -2700,12 +2733,8 @@ if __name__ == '__main__':
         start_bridge()
     start_web()
     if A.room or A.room_new:
-        import room as room_mod
-        share = room_mod.RoomShare(A.room_url, A.room, A.room_slot, payload, log=lambda m: print(m, flush=True))
         try:
-            if A.room_new:
-                print('Room code: %s   (others join with it on %s/dynamax)' % (share.create(), A.room_url), flush=True)
-            share.start()
+            room_set('new' if A.room_new else 'join', A.room, A.room_slot, A.room_url)
         except Exception as e:
             report('starting the room share', e)
     threading.Thread(target=watchdog, daemon=True).start()
