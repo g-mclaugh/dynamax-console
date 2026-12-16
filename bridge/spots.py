@@ -188,6 +188,7 @@ class Library:
         self.dir = folder                                # shipped with the repo: read only
         self.local = LOCAL_SIL if local is _DEFAULT else local     # what this PC learnt (None: shipped only, for maintainer tools)
         self.items = {}      # species -> [crop]
+        self.refused = ''    # why the last add() kept nothing (for the log)
         self.meta = {}       # species -> [type labels the spot had when it was named]
         f = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'species_types.json')
         self.types = json.load(open(f)) if os.path.exists(f) else {}
@@ -221,9 +222,26 @@ class Library:
                 return True
         return False
 
+    def saved_as(self, crop, other_than=None):
+        """The species that already has this very picture (as saved: same 8-bit pixels, give or take rounding), or None."""
+        p = _to_png(crop).astype(np.int16)
+        for sp, lst in self.items.items():
+            if sp == other_than:
+                continue
+            for t in lst:
+                q = _to_png(t)
+                if q.shape == p.shape and int(np.abs(q.astype(np.int16) - p).max()) <= 1:
+                    return sp
+        return None
+
     def add(self, species, crop, label=None):
+        self.refused = ''
         species = ''.join(ch for ch in species.strip() if ch.isalnum() or ch in " -'.").strip()
         if not species or not self.local:
+            return False
+        other = self.saved_as(crop, other_than=species)
+        if other:      # one picture is one Pokemon: under a second name it is a stale or wrong spot, never a new silhouette
+            self.refused = 'the same picture is already saved as %s' % other
             return False
         d = os.path.join(self.local, species)
         os.makedirs(d, exist_ok=True)

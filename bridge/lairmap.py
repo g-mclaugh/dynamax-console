@@ -103,6 +103,8 @@ class Stitcher:
         self.still_t, self.still_y = None, 0.0
         self.last_spr = None   # world y of the last sprite search (it costs ~0.08 s: every 80 px of scroll is enough)
         self.fed, self.t_first, self.t_last = 0, None, None   # frames fed and when (to log how fast the scroll was seen)
+        self.spot_crops = {}   # (row, path) -> silhouette, set by a successful read; never the last run's (they were saved under
+                               # this run's foes when this run's map was not read: Togedemaru's picture as Basculin, Dec 15)
         self._placed = False
         self.key_odo, self.key_epoch = None, None     # odometer position / epoch of the last keyframe (add_key)
         self.odo_only, self.t_done = 0, None

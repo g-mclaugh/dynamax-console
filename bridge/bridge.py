@@ -963,9 +963,15 @@ def main():
     state.extra = snap
 
     def label(f, k, name):
-        """The page says which Pokemon stands at spot (f, k): keep that spot's silhouette under the name and match again."""
+        """The page says which Pokemon stands at spot (f, k): keep that spot's silhouette under the name and match again.
+        Only with a good read of this run's map: the pictures belong to that read, and without one there is nothing of this run to keep."""
+        if not (lair['res'] and lair['res'].get('ok')):
+            print('silhouette not saved: %s (spot %d%s): this run\'s map was not read' % (name, f + 1, 'ABCD'[k]))
+            return False
         c = getattr(stitch, 'spot_crops', {}).get((f, k))
         if c is None or not lib.add(name, c, spot_types().get((f, k))):
+            if lib.refused:
+                print('silhouette not saved: %s (spot %d%s): %s' % (name, f + 1, 'ABCD'[k], lib.refused))
             return False
         res = lair['res']
         if res is not None:
@@ -979,6 +985,7 @@ def main():
         """The console saw a new run start (or you pressed New run): forget the last lair; the next map frame starts a new read."""
         tracker.reset()
         lair['res'] = None
+        stitch.spot_crops = {}      # the last run's pictures: if this run's scroll is missed they must not be saved under its foes
         mapsave['run'] = None
     state.new_run = new_run
     threading.Thread(target=serve, args=(state, a.host, a.port), daemon=True).start()

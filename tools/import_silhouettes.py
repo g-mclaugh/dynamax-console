@@ -77,6 +77,8 @@ def merge(zips, dry, decisions=None):
                 else:
                     os.makedirs(d, exist_ok=True) if not dry else None
                     k = len([f for f in os.listdir(d) if f.endswith('.png')]) + 1 if os.path.isdir(d) else 1
+                    while os.path.exists(os.path.join(d, '%02d.png' % k)):     # numbers can have gaps (a duplicate removed)
+                        k += 1
                     out = os.path.join(d, '%02d.png' % k)
                 if not dry:
                     os.makedirs(d, exist_ok=True)
