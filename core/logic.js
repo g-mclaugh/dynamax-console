@@ -132,12 +132,12 @@ function compute(s, ctl, data, foes) {
   const res = { ok: false, why: '', screen: s.screen, fresh: s.age != null ? s.age < 6 : true, row: 0, nodes: [], best: null, ranks: [], path: [], source: 'none' };
   const row = currentRow(s, ctl);
   res.row = row;
-  const boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);
+  const bl = bossList(s, ctl, adv), boss = bl[0];
   if (!boss) { res.why = 'No boss chosen yet (control page).'; return res; }
   const team = buildTeam(s, ctl, adv);
   if (!team.some((m) => m.mon)) { res.why = 'Your Pokémon is not known yet (control page).'; return res; }
   const humans = humansOf(s, ctl);
-  const plan = { boss, allies: 3, humans: humans - 1, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), fightsLeft: Math.max(0, 3 - row), legendNext: false };
+  const plan = { boss, bossAlt: bl.length > 1 ? bl : undefined, allies: 3, humans: humans - 1, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), fightsLeft: Math.max(0, 3 - row), legendNext: false };
   const stages = buildStages(s, ctl);
   const live = (s.route && s.route.labels) || [];
   const ls = s.lair_status || {};
@@ -268,7 +268,7 @@ function computePick(s, ctl, data, memo) {
     // a plain-language standing: how this card ranks among all rentals for this run (value against the boss and the fights before)
     const all = rentalValues(adv, bosses, humans);
     for (const r of rows) r.pct = Math.round(100 * all.filter((v) => v < r.v).length / Math.max(1, all.length));
-    res.boss = bosses[0].name;
+    res.boss = bosses.length === 1 ? bosses[0].name : null;   // a mystery boss: "this run", not the first candidate's name
   } else {
     const c = { allies: 3, humans: humans - 1 };
     for (const r of rows) r.v = adv.generic(adv.mon(r.id), c);
@@ -333,6 +333,68 @@ function usedBy(f, name) {
 // Speed abilities count (Swift Swim and the other weather ones, Surge Surfer, Quick Feet, Unburden, Slow Start) unless the foe's
 // shockwave switched them off. Priority moves and Speed ties can change the order; a boss that acts twice moves a second time later in the turn (the log shows it
 // both right after its first move and last), so that one is shown apart.
+// Weather and terrain set by an ability as the fight opens (Politoed's Drizzle, a Tapu's Surge): that message plays before the
+// console reads the battle text reliably, so when nothing was read, the first 5 turns take it from the abilities of the Pokemon in
+// the fight. Several setters: the slowest goes off last, so its weather (or terrain) is the one that stays.
+const ABILITY_WEATHER = { 'Drizzle': 'rain', 'Drought': 'sun', 'Sand Stream': 'sand', 'Snow Warning': 'hail' };
+const ABILITY_TERRAIN = { 'Electric Surge': 'electric', 'Psychic Surge': 'psychic', 'Grassy Surge': 'grassy', 'Misty Surge': 'misty' };
+function fieldNow(s, ctl, data) {
+  const f = s.fight || {}, out = { weather: f.weather || null, terrain: f.terrain || null, from: {} };
+  const turn = f.turn || 1;
+  if ((out.weather && out.terrain) || turn > 5 || !(s.battle && s.battle.foe)) return out;
+  const adv = getAdvisor(data), team = buildTeam(s, ctl, adv);
+  const ids = [(s.battle && s.battle.me) || team[0].mon, ...team.slice(1).map((t) => t.mon), s.battle.foe].filter(Boolean);
+  const mons = ids.map((id) => adv.mon(id)).filter(Boolean).sort((a, b) => DMX.statsAt(b)[5] - DMX.statsAt(a)[5]);
+  for (const m of mons) {
+    if (!out.weather || out.from.weather) { const w = ABILITY_WEATHER[m.ability]; if (w && !f.weather) { out.weather = w; out.from.weather = `${m.name}'s ${m.ability}`; } }
+    if (!out.terrain || out.from.terrain) { const t = ABILITY_TERRAIN[m.ability]; if (t && !f.terrain) { out.terrain = t; out.from.terrain = `${m.name}'s ${m.ability}`; } }
+  }
+  return out;
+}
+// What each fight chip means, for the hover text (the console page and the site show the same). Gen 8 rules, as the calc uses them.
+const GROUNDED = ' (only Pokémon on the ground: not Flying-type, no Levitate or Air Balloon)';
+const CHIP_HELP = {
+  burned: 'Burned: loses 1/16 of its HP each turn, and its physical moves do half damage (not with Guts).',
+  paralyzed: 'Paralyzed: Speed halved, and a 1 in 4 chance each turn that it can’t move.',
+  poisoned: 'Poisoned: loses 1/8 of its HP each turn.',
+  asleep: 'Asleep: can’t move until it wakes up, 1 to 3 turns.',
+  frozen: 'Frozen: can’t move; a 1 in 5 chance to thaw each turn, and a Fire move thaws it.',
+  'Helping Hand': 'Helping Hand: its move this turn does 1.5× damage.',
+  Reflect: 'Reflect: physical moves do about two-thirds damage to that side (with several Pokémon on the field). A critical hit ignores it.',
+  'Light Screen': 'Light Screen: special moves do about two-thirds damage to that side (with several Pokémon on the field). A critical hit ignores it.',
+  'Aurora Veil': 'Aurora Veil: physical and special moves do about two-thirds damage to that side. A critical hit ignores it.',
+  Tailwind: 'Tailwind: doubles your side’s Speed.',
+  'Trick Room': 'Trick Room: the slowest Pokémon move first.',
+  Safeguard: 'Safeguard: your side can’t be given status conditions.',
+  Mist: 'Mist: your side’s stats can’t be lowered.',
+  Rain: 'Rain: Water moves 1.5×, Fire moves half. Swift Swim doubles Speed; Thunder and Hurricane always hit.',
+  Sun: 'Sun: Fire moves 1.5×, Water moves half. Chlorophyll doubles Speed; Solar Beam fires in one turn.',
+  Sand: 'Sandstorm: Pokémon that aren’t Rock, Ground or Steel lose 1/16 of their HP each turn; Rock types get 1.5× Sp. Def. Sand Rush doubles Speed.',
+  Hail: 'Hail: Pokémon that aren’t Ice lose 1/16 of their HP each turn. Blizzard always hits; Slush Rush doubles Speed; Aurora Veil can be used.',
+  'Electric Terrain': 'Electric Terrain: Electric moves 1.3×, and no one can fall asleep' + GROUNDED + '. Surge Surfer doubles Speed; Rising Voltage 2×.',
+  'Grassy Terrain': 'Grassy Terrain: Grass moves 1.3×, everyone heals 1/16 of their HP each turn, and Earthquake and Bulldoze do half' + GROUNDED + '. Grassy Glide gets priority.',
+  'Psychic Terrain': 'Psychic Terrain: Psychic moves 1.3×, and priority moves can’t hit' + GROUNDED + '. Expanding Force 1.5×.',
+  'Misty Terrain': 'Misty Terrain: Dragon moves do half, and no one can get a status condition' + GROUNDED + '.',
+};
+const STAT_HELP = { 'Atk': ['Attack', 'its physical moves do more damage', 'its physical moves do less damage'], 'Sp. Atk': ['Sp. Atk', 'its special moves do more damage', 'its special moves do less damage'],
+  'Def': ['Defense', 'it takes less from physical moves', 'it takes more from physical moves'], 'Sp. Def': ['Sp. Def', 'it takes less from special moves', 'it takes more from special moves'],
+  'Speed': ['Speed', 'it moves earlier in the turn', 'it moves later in the turn'] };
+function chipHelp(c) {
+  const st = c.t.match(/^([+-]\d) (.+)$/);
+  let h;
+  if (st) {
+    const n = +st[1], k = n >= 0 ? (2 + n) / 2 : 2 / (2 - n), d = STAT_HELP[st[2]] || [st[2], '', ''];
+    h = `${d[0]} ×${+k.toFixed(2)} (${n > 0 ? 'raised' : 'lowered'} ${Math.abs(n)} stage${Math.abs(n) === 1 ? '' : 's'}): ${n > 0 ? d[1] : d[2]}. The foe’s shockwave wipes stat changes.`;
+  } else {
+    const name = c.t.replace(/ \d+$/, ''), n = c.t.match(/ (\d+)$/);
+    h = CHIP_HELP[name] || CHIP_HELP[name[0].toUpperCase() + name.slice(1)] || '';
+    if (n) h += ` ${n[1]} turn${n[1] === '1' ? '' : 's'} left.`;
+  }
+  if (c.from) h += ` From ${c.from}.`;
+  if (c.title) h += ` (${c.title})`;
+  return h.trim();
+}
+const fieldOf = (s, ctl, data) => { const x = fieldNow(s, ctl, data); return { weather: x.weather, terrain: x.terrain }; };
 const STAGE_NAME = { atk: 'Atk', def: 'Def', spa: 'Sp. Atk', spd: 'Sp. Def', spe: 'Speed' };
 const FIELD_TURNS = { 'Reflect': 5, 'Light Screen': 5, 'Aurora Veil': 5, 'Tailwind': 4, 'Safeguard': 5, 'Mist': 5, 'Trick Room': 5 };
 function fightState(s, ctl, data) {
@@ -352,16 +414,17 @@ function fightState(s, ctl, data) {
   const team = buildTeam(s, ctl, adv), meKey = nrm(team[0].name || '');
   const foeChips = chips('foe');
   if (f.foe_status) foeChips.push({ t: { brn: 'burned', par: 'paralyzed', psn: 'poisoned', slp: 'asleep', frz: 'frozen' }[f.foe_status] || f.foe_status, good: true });
-  for (const [k, n] of Object.entries(m.screens || {})) foeChips.push({ t: `${{ reflect: 'Reflect', light: 'Light Screen', veil: 'Aurora Veil' }[k] || k} ${n}`, good: false, title: 'the foe\'s screen: turns left' });
+  for (const [k, n] of Object.entries(m.screens || {})) foeChips.push({ t: `${{ reflect: 'Reflect', light: 'Light Screen', veil: 'Aurora Veil' }[k] || k} ${n}`, good: false, title: 'the foe’s own screen, weakening your hits' });
   // our side's field effects: the last use of each, while it lasts
   const field = [];
-  if (f.weather) field.push({ t: f.weather[0].toUpperCase() + f.weather.slice(1) });
-  if (f.terrain) field.push({ t: f.terrain[0].toUpperCase() + f.terrain.slice(1) + ' Terrain' });
+  const fld = fieldNow(s, ctl, data), left = Math.max(1, 6 - turn);
+  if (fld.weather) field.push({ t: fld.weather[0].toUpperCase() + fld.weather.slice(1), kind: 'weather', key: fld.weather, from: fld.from.weather ? `${fld.from.weather}, set as the fight opened (${left} turn${left === 1 ? '' : 's'} left)` : null });
+  if (fld.terrain) field.push({ t: fld.terrain[0].toUpperCase() + fld.terrain.slice(1) + ' Terrain', kind: 'terrain', key: fld.terrain, from: fld.from.terrain ? `${fld.from.terrain}, set as the fight opened (${left} turn${left === 1 ? '' : 's'} left)` : null });
   const last = {};
   for (const u of f.used || []) if (FIELD_TURNS[u.move] && (!last[u.move] || u.turn >= last[u.move])) last[u.move] = u.turn;
   const up = {};
   const ours = [];
-  for (const [mv, t] of Object.entries(last)) { const left = FIELD_TURNS[mv] - (turn - t); if (left > 0 && turn >= t) { up[mv] = left; (mv === 'Trick Room' ? field : ours).push({ t: `${mv} ${left}`, good: true, title: 'your side: turns left' }); } }
+  for (const [mv, t] of Object.entries(last)) { const left = FIELD_TURNS[mv] - (turn - t); if (left > 0 && turn >= t) { up[mv] = left; (mv === 'Trick Room' ? field : ours).push({ t: `${mv} ${left}`, good: true }); } }
   // turn order
   // Speed abilities. The foe's shockwave ("nullified the stat changes and Abilities") switches ours off until that Pokemon faints.
   const back = (m.abil_back || []).map(nk), gone = (m.item_gone || []).map(nk);
@@ -375,8 +438,8 @@ function fightState(s, ctl, data) {
     const statused = key === 'foe' ? !!f.foe_status : burned.includes(key) || para.includes(key);
     if (ab && off && [...Object.keys(WEATHER_SPEED), 'Surge Surfer', 'Quick Feet', 'Unburden', 'Slow Start'].includes(ab)) why.push(`${ab} switched off by the shockwave`);
     else if (ab) {
-      if (WEATHER_SPEED[ab] && f.weather === WEATHER_SPEED[ab]) { v *= 2; why.push(`${ab} ×2`); }
-      if (ab === 'Surge Surfer' && f.terrain === 'electric') { v *= 2; why.push('Surge Surfer ×2'); }
+      if (WEATHER_SPEED[ab] && fld.weather === WEATHER_SPEED[ab]) { v *= 2; why.push(`${ab} ×2`); }
+      if (ab === 'Surge Surfer' && fld.terrain === 'electric') { v *= 2; why.push('Surge Surfer ×2'); }
       if (ab === 'Quick Feet' && statused) { v *= 1.5; why.push('Quick Feet ×1.5'); }
       if (ab === 'Unburden' && key !== 'foe' && gone.includes(key)) { v *= 2; why.push('Unburden ×2 (item used up)'); }
       if (ab === 'Slow Start' && turn <= 5) { v *= 0.5; why.push('Slow Start ½'); }
@@ -398,7 +461,8 @@ function fightState(s, ctl, data) {
   if (foe) { const why = []; order.push({ name: (adv.mon(foe) || {}).name || 'Foe', mon: foe, spe: spe(foe, 'foe', false, why), why, foe: true, twice: !!f.weak }); }
   const tr = !!up['Trick Room'];
   order.sort((a, b) => ((b.spe ?? -1) - (a.spe ?? -1)) * (tr ? -1 : 1));
-  return { me: chips(meKey).concat(ours), foe: foeChips, field, order, trickRoom: tr };
+  const help = (cs) => cs.map((c) => ({ ...c, title: chipHelp(c) }));
+  return { me: help(chips(meKey).concat(ours)), foe: help(foeChips), field: help(field), order, trickRoom: tr };
 }
 // What the battle log says about one player this fight, for the move advice: their stat stages, the foe's, and a burn or paralysis
 // (run2 fight.mods). Empty when nothing was logged, so the advice is as before.
@@ -485,14 +549,14 @@ function computeFight(s, ctl, data, memo) {
   const src = maxRows || (b.moves && b.moves.some((m) => m.name) && !maxed ? b.moves : (memo && memo.moves) || []);
   const ppList = me.moves.map((n) => { const m = src.find((x) => x.name && nrm(x.name) === nrm(n)); return m ? m.pp : null; });
   const pp = ppList.every((v) => v != null) ? ppList : null;
-  const boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);
+  const boss = knownBoss(s, ctl, adv);   // null with a mystery boss: no "save PP for <first candidate>"
   const humans = humansOf(s, ctl);
   let r;
   try {
     r = adv.adviseBattle({ me, hp: HPS(b.hp && b.hpmax ? b.hp / b.hpmax : 1), foe, turn: Math.max(1, f.turn || 1),
       dyn: maxed ? 'active' : f.dynamax.ready === true ? 'available' : 'unavailable', allies: 3, humans: humans - 1,
       pp, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
-      foeStatus: f.foe_status || null, terrain: f.terrain || null, weather: f.weather || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null, paceTurns: paceOf(f, b),
+      foeStatus: f.foe_status || null, ...fieldOf(s, ctl, data), dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null, paceTurns: paceOf(f, b),
       used: usedBy(f, myNameOf(s)), cal: (memo && memo.cal) || null, beforeFoe: beforeFoe(s, ctl, data, null), ...modsFor(f, myNameOf(s)) });
   } catch (e) { res.why = 'Advisor error: ' + e.message; return res; }
   res.ok = true; res.headline = r.headline; res.dyn = r.dyn; res.notes = r.notes; res.maxed = maxed;
@@ -544,8 +608,16 @@ function nextOnRoute(n) {
   const o = st && k != null && k >= 0 ? st.options[k] : null;
   return o && (o.mon || o.type) ? { mon: o.mon || null, type: o.type || null } : null;
 }
+// The boss candidates: one when it is known (picked, or on screen), several when only its type is (a mystery boss). Planning uses
+// them all (plan.bossAlt: averaged); fight advice that saves PP "for the boss" only uses a boss that is actually known: with a mystery
+// boss the first candidate is just the first legendary of that type (it said "save PP for Dialga" against a Steel mystery boss).
+function bossList(s, ctl, adv) {
+  const ids = s.bosses && s.bosses.length ? s.bosses : ctl.boss ? [ctl.boss] : [];
+  return ids.map((id) => adv.mon(id)).filter(Boolean);
+}
+const knownBoss = (s, ctl, adv) => { const l = bossList(s, ctl, adv); return l.length === 1 ? l[0] : null; };
 function teamPlan(s, ctl, adv) {
-  const boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);
+  const bl = bossList(s, ctl, adv), boss = bl[0];
   if (!boss) return null;
   const n = s.fight_no || 0;
   const next = n < 3 ? nextOnRoute(n) : null;
@@ -631,7 +703,7 @@ function computeTeam(s, ctl, data, foes, memo) {
     if (pk.ok && pk.cards.length) res.pick = { decider: dec || null, kind: k ? k.kind : null, best: pk.cards[0].name, score: pk.cards[0].score, cards: pk.cards };
   }
   // the fight: each real teammate's best move against this foe (their PP and Dynamax are not visible, so full PP, no Dynamax)
-  const b = s.battle, foe = b && b.foe && adv.mon(b.foe), boss = adv.mon((s.bosses && s.bosses[0]) || ctl.boss);
+  const b = s.battle, foe = b && b.foe && adv.mon(b.foe), boss = knownBoss(s, ctl, adv);
   for (const m of real) {
     const row = { name: m.name || 'Teammate', mon: m.mon ? adv.mon(m.mon).name : null, move: null, why: '' };
     const down = ((s.fight && s.fight.down) || []).some((n) => m.name && nrm(n) === nrm(m.name));
@@ -643,7 +715,7 @@ function computeTeam(s, ctl, data, foes, memo) {
         const mx = !!(f.dynamax && f.dynamax.mate && m.name && nrm(f.dynamax.mate) === nrm(m.name));   // they Dynamaxed (seen in the battle log)
         const r = adv.adviseBattle({ me: adv.mon(m.mon), hp: m.hp, foe, turn: Math.max(1, f.turn || 1), dyn: mx ? 'active' : 'unavailable', allies: 3, humans: humansOf(s, ctl) - 1,
           pp: null, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
-          foeStatus: f.foe_status || null, twice: !!f.weak, terrain: f.terrain || null, weather: f.weather || null, used: usedBy(f, m.name), cal: (memo && memo.cal) || null, beforeFoe: beforeFoe(s, ctl, data, m.name), ...modsFor(f, m.name) });
+          foeStatus: f.foe_status || null, twice: !!f.weak, ...fieldOf(s, ctl, data), used: usedBy(f, m.name), cal: (memo && memo.cal) || null, beforeFoe: beforeFoe(s, ctl, data, m.name), ...modsFor(f, m.name) });
         const p = r.rows.find((x) => x.pick) || r.rows[0];
         row.move = p ? p.move : null; row.label = p ? (mx && p.cat !== 'status' ? p.maxName || p.move : mx ? 'Max Guard' : p.label) : null;
         row.tag = p && p.tags ? p.tags[0] || '' : '';
@@ -679,4 +751,4 @@ function computeScientist(s, ctl, data) {
     better: Math.round(x.better * 100), verdict: x.better >= 0.6 ? 'take' : x.better >= 0.45 ? 'maybe' : 'pass' }));
   return res;
 }
-if (typeof module !== 'undefined') module.exports = { fightState, compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf, ranksOf, gradeOf, damageCheck };
+if (typeof module !== 'undefined') module.exports = { fightState, chipHelp, compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf, ranksOf, gradeOf, damageCheck };

@@ -777,6 +777,30 @@ export class Advisor {
     });
     // a charge move started last turn finishes now, free of PP; after Hyper Beam you rest
     const pend = i.pending && !maxed ? i.pending : null;
+    // Dynamaxed, two of your moves can turn into the same Max Move (every status move is Max Guard; two Grass moves are both Max
+    // Overgrowth). Say why one is chosen over the other: the stronger base move makes the stronger Max Move; with the same power,
+    // spend the PP you can spare (more left, and not the move kept for the boss).
+    if (maxed) {
+      const groups = new Map<string, Row[]>();
+      for (const r of rows) if (!r.out) { const k = r.cat === 'status' ? 'Max Guard' : r.maxName ?? r.move; groups.set(k, [...(groups.get(k) ?? []), r]); }
+      for (const [name, g] of groups) {
+        if (g.length < 2) continue;
+        const spare = (r: Row) => r.pp - (bossBest && r.move === bossBest.n ? bossNeed : 0);
+        const same = (a: Row, b: Row) => Math.abs(a.score - b.score) <= 0.02 * Math.max(a.score, b.score, 1e-6);
+        g.sort((a, b) => (same(a, b) ? spare(b) - spare(a) : b.score - a.score));
+        const best = g[0];
+        for (const r of g.slice(1)) {
+          if (same(best, r)) r.score = Math.min(r.score, best.score * 0.995);    // equal Max Moves: the PP decides
+          const why = r.cat === 'status' || same(best, r)
+            ? (spare(best) > spare(r) ? `same ${name} as ${best.move}, which has more PP to spare (${spare(best)} vs ${spare(r)})` : `same ${name} as ${best.move}: either works, same PP`)
+            : (best.dmg ?? 0) > (r.dmg ?? 0) * 1.02
+              ? `same ${name} as ${best.move}: its base move is stronger (${best.power} vs ${r.power} power), so its ${name} hits harder`
+              : `same ${name} as ${best.move}, which scores higher (${r.tags.find((t) => t.startsWith('save PP')) ?? 'its PP matters less'})`;
+          r.tags.unshift(why);
+        }
+        best.tags.push(`${name} from ${best.move} rather than ${g.slice(1).map((r) => r.move).join(', ')}`);
+      }
+    }
     if (pend?.kind === 'finish' && rows[pend.k]) { rows[pend.k].tags.unshift('finishes now: no PP'); rows[pend.k].score = Math.max(...rows.map((r) => r.score), 0.0001) * 2; }
     if (pend?.kind === 'recharge' && rows[pend.k]) rows[pend.k].tags.unshift('you must rest this turn');
     const top = rows.filter((r) => !r.out).sort((a, b) => b.score - a.score)[0];

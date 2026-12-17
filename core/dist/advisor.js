@@ -1089,6 +1089,26 @@ var DMX = (() => {
         return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, maxName: mm.name, maxText: mm.text, score, mult: src.h.mult, dmg: fail ? 0 : src.v * mySt(mv.cat) / FOE_HP, tags, ...base };
       });
       const pend = i.pending && !maxed ? i.pending : null;
+      if (maxed) {
+        const groups = /* @__PURE__ */ new Map();
+        for (const r of rows) if (!r.out) {
+          const k = r.cat === "status" ? "Max Guard" : r.maxName ?? r.move;
+          groups.set(k, [...groups.get(k) ?? [], r]);
+        }
+        for (const [name, g] of groups) {
+          if (g.length < 2) continue;
+          const spare = (r) => r.pp - (bossBest && r.move === bossBest.n ? bossNeed : 0);
+          const same = (a, b) => Math.abs(a.score - b.score) <= 0.02 * Math.max(a.score, b.score, 1e-6);
+          g.sort((a, b) => same(a, b) ? spare(b) - spare(a) : b.score - a.score);
+          const best = g[0];
+          for (const r of g.slice(1)) {
+            if (same(best, r)) r.score = Math.min(r.score, best.score * 0.995);
+            const why = r.cat === "status" || same(best, r) ? spare(best) > spare(r) ? `same ${name} as ${best.move}, which has more PP to spare (${spare(best)} vs ${spare(r)})` : `same ${name} as ${best.move}: either works, same PP` : (best.dmg ?? 0) > (r.dmg ?? 0) * 1.02 ? `same ${name} as ${best.move}: its base move is stronger (${best.power} vs ${r.power} power), so its ${name} hits harder` : `same ${name} as ${best.move}, which scores higher (${r.tags.find((t) => t.startsWith("save PP")) ?? "its PP matters less"})`;
+            r.tags.unshift(why);
+          }
+          best.tags.push(`${name} from ${best.move} rather than ${g.slice(1).map((r) => r.move).join(", ")}`);
+        }
+      }
       if (pend?.kind === "finish" && rows[pend.k]) {
         rows[pend.k].tags.unshift("finishes now: no PP");
         rows[pend.k].score = Math.max(...rows.map((r) => r.score), 1e-4) * 2;

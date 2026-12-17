@@ -81,6 +81,7 @@
   .fc .fr{min-width:0}
   .fc .mods{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;min-height:20px}
   .mc{font-size:12px;font-weight:800;padding:1px 7px;border-radius:999px;background:#2a2f45;color:#cfd6ea;white-space:nowrap}
+  .mc[title],.oc[title],.order[title]{cursor:help}
   .mc.good{background:rgba(34,224,107,.18);color:#7ff0a8}.mc.bad{background:rgba(255,77,109,.18);color:#ff9fb1}
   .order{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;margin:0 0 8px;font-size:13px;min-width:0}
   .order .lab{color:var(--dim);font-weight:800;letter-spacing:.08em;text-transform:uppercase;font-size:11px;margin-right:4px;flex:none}
@@ -224,7 +225,7 @@
       </section>
     </div>
     <div class="col">
-      <section class="panel" style="flex:none"><h3>Final boss</h3><div class="bosses" id="bossChips"></div><div style="margin-top:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><select id="boss" style="grid-column:1/-1;min-width:0"></select><select id="bossType" title="The boss's type, if the map's was misread" style="min-width:0"></select><button id="bossUnk" title="Tap when the boss is not known (Anything is fine, a friend's lobby): the advice plans against every legendary of the boss's type">Boss not known</button></div></section>
+      <section class="panel" style="flex:none"><h3>Final boss</h3><div class="bosses" id="bossChips"></div><div style="margin-top:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><select id="boss" style="grid-column:1/-1;min-width:0"></select><select id="bossType" title="The boss's type, if the map's was misread" style="min-width:0"></select><select id="game" style="grid-column:1/-1;min-width:0" title="The host's game: the other version's legendaries (Ho-Oh/Lugia, Groudon/Kyogre, Dialga/Palkia…) can't be the boss"><option value="">Host's game: either</option><option value="sword">Host plays Sword</option><option value="shield">Host plays Shield</option></select><button id="bossUnk" title="Tap when the boss is not known (Anything is fine, a friend's lobby): the advice plans against every legendary of the boss's type">Boss not known</button></div></section>
       <section class="panel" style="flex:none"><h3>My Pokémon <span class="tag dim" id="meNote"></span></h3><div id="meCard" class="mon" style="margin-bottom:10px"></div><select id="me"></select></section>
       <section class="panel" style="flex:none"><h3>Players</h3><div id="who" class="fix"></div><div id="countRow" class="fix"><span class="l">People</span><span id="humans"></span></div><div class="dim" style="font-size:14px">Real players are the names seen in the lobby while you invite others. Tap a name to switch real / CPU.</div></section>
       <section class="panel" id="corr" style="flex:1"><h3>Corrections</h3><div id="corrBody">
@@ -509,6 +510,7 @@ function drawSide(s) {
   setHTML($('bossChips'), bl.map((b) => `<button class="boss ${ctl.boss === b ? 'on' : ''}" data-b="${b}">${spr(b, 72, false)}${esc(MON[b] ? MON[b].name : b)}</button>`).join('') || '<div class="dim">Read from the boss list, or choose below.</div>');
   opts($('boss'), data.bosses, ctl.boss || '', ctl.boss_unknown ? '? unknown boss' : '— choose the boss —');
   $('bossUnk').classList.toggle('on', !!ctl.boss_unknown);
+  if (document.activeElement !== $('game')) $('game').value = ctl.game || '';
   // the boss's type by hand (the map's "strong X-type reaction" can be misread): plans against every legendary of that type
   const bt = $('bossType'), btv = ctl.boss_type || '', autoT = s.boss_type_auto;
   const btKey = btv + '|' + (autoT || '');
@@ -667,6 +669,7 @@ document.addEventListener('click', (e) => {
 });
 $('me').onchange = (e) => post({ me: e.target.value || null });
 $('bossType').onchange = (e) => post({ boss_type: e.target.value || null });
+$('game').onchange = (e) => post({ game: e.target.value || null });
 $('boss').onchange = (e) => post(e.target.value ? { boss: e.target.value, boss_unknown: false } : { boss: null });
 
 // share what this console learnt: a zip in exports/ to attach to a new GitHub issue

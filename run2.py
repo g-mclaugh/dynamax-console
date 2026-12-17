@@ -382,7 +382,11 @@ class Ocr:
 # ---- what the reader knows about the run -----------------------------------------------------------------------------------
 BOSS_TYPES = ['normal', 'fire', 'water', 'grass', 'electric', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock',
               'ghost', 'dragon', 'dark', 'steel', 'fairy']
-DEFAULT = dict(me=None, boss=None, boss_unknown=False, boss_type=None, humans=1, real={}, allies=[None, None, None], types={}, chosen=[], row=None)
+# Max Lair legendaries found in one version only (the host's game decides the den). Paired: Ho-Oh/Lugia, Latios/Latias, Groudon/
+# Kyogre, Dialga/Palkia, Xerneas/Yveltal, Tornadus/Thundurus, Reshiram/Zekrom, Solgaleo/Lunala. Ultra Beasts are left in both.
+GAME_ONLY = {'sword': {'Ho-Oh', 'Latios', 'Groudon', 'Dialga', 'Xerneas', 'Tornadus', 'Reshiram', 'Solgaleo'},
+             'shield': {'Lugia', 'Latias', 'Kyogre', 'Palkia', 'Yveltal', 'Thundurus', 'Zekrom', 'Lunala'}}
+DEFAULT = dict(me=None, boss=None, boss_unknown=False, boss_type=None, game=None, humans=1, real={}, allies=[None, None, None], types={}, chosen=[], row=None)
 
 
 class Run:
@@ -1446,12 +1450,19 @@ class Run:
         if cb and (not bt or cb not in mons or bt in mons[cb]['types']):
             return [cb]               # (a boss left over from an earlier run, in a friend's lobby, fails the type check)
         known = [] if unknown else (self.bosses or b.get('bosses', []) or [])
+        # the host's game (set on the console page): the other version's legendaries can't be in this den
+        game = self.ctl.get('game')
+        other = set().union(*(v for k, v in GAME_ONLY.items() if k != game)) if game in GAME_ONLY else set()
+        inGame = lambda ids: [x for x in ids if not (x in mons and mons[x]['name'] in other)]
         if not bt:
-            return known
+            return known if len(known) <= 1 else (inGame(known) or known)
         fit = [x for x in known if x in mons and bt in mons[x]['types']]
         if len(fit) == 1 and len(known) == 1:
             return fit
-        return fit or [m['id'] for m in DEX.bosses if bt in m['types']]
+        if fit:
+            return fit if len(fit) == 1 else (inGame(fit) or fit)
+        allT = [m['id'] for m in DEX.bosses if bt in m['types']]
+        return inGame(allT) or allT
 
     def got_boss_rows(self, t):
         rows = []
