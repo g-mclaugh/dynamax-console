@@ -65,8 +65,9 @@
   .tc{display:inline-flex;align-items:center;gap:5px;padding:3px 10px 3px 4px;border-radius:999px;font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.4)}
   .tc img{width:18px;height:18px;border-radius:50%}
   .tc.sm{padding:1px 7px 1px 2px;font-size:11px;gap:3px;vertical-align:middle}.tc.sm img{width:14px;height:14px}
-  .mate .what .tc{margin-left:4px}
-  #dmgChk{margin-top:8px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mate .what{display:flex;align-items:center;gap:6px}.mate .what .nmx{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .ti{flex:none;display:inline-flex;gap:3px}.ti img{width:20px;height:20px;border-radius:50%;display:block}
+  #dmgChk{margin-top:8px;font-size:13px;line-height:1.35}#dmgChk>div>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mon{display:flex;align-items:center;gap:14px}
   .mon .nm{font-size:26px;font-weight:800;line-height:1.1}
   .mon .sub{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
@@ -134,7 +135,7 @@
   .node{position:absolute;transform:translate(-50%,-50%);width:128px;padding:9px 6px;border-radius:16px;text-align:center;border:2px solid rgba(255,255,255,.08);box-shadow:0 6px 18px rgba(0,0,0,.35)}
   .node .ty{display:flex;align-items:center;justify-content:center;gap:5px;font-weight:900;font-size:15px;text-transform:uppercase;letter-spacing:.05em}
   .node .ty img{width:22px;height:22px;border-radius:50%}
-  .node .g{font-size:14px;font-weight:700;margin-top:4px;color:rgba(255,255,255,.92);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .node .g{font-size:14px;font-weight:700;margin-top:4px;color:rgba(255,255,255,.92);line-height:1.15;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .node.boss{width:auto;min-width:128px;padding:8px 14px}
   .node.best{border-color:var(--green);box-shadow:0 0 0 3px rgba(34,224,107,.35),0 0 26px rgba(34,224,107,.5)}
   .node.taken{outline:3px solid #fff;outline-offset:3px}
@@ -394,7 +395,7 @@ function drawTeam(s) {
     else if (tm && tm.swap && tm.swap.who && (i === 0 ? tm.swap.who.me : tm.swap.who.name === k.name) && (s.screen === 'swap' || s.screen === 'catch')) adv = 'take ' + tm.swap.name;
     const hpf = party[i] && party[i].hp;
     return `<div class="mate ${i === 0 ? 'me' : ''}">${spr(mon, 64)}<div style="min-width:0;flex:1"><div style="display:flex;align-items:center;gap:8px"><span class="who">${esc(k.name || (i === 0 ? 'You' : 'Player ' + (i + 1)))}</span><span class="kind ${k.kind}">${k.kind === 'me' ? 'YOU' : k.kind === 'human' ? 'REAL' : 'CPU'}</span></div>` +
-      `<div class="what">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}${mon && MON[mon] ? MON[mon].types.map((t) => tchip(t, true)).join('') : ''}</div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div></div>`;
+      `<div class="what">${mon && MON[mon] ? `<span class="ti">${MON[mon].types.map((t) => `<img src="types/${t}.png" alt="${t}" title="${t}">`).join('')}</span>` : ''}<span class="nmx">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</span></div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div></div>`;
   }).join('');
   setHTML($('team'), h);
   setHTML($('teamTag'), players.length ? `${kinds.filter((k) => k.kind === 'human').length} real teammate(s)` : 'names come from the draft');
@@ -612,7 +613,7 @@ async function drawDamage() {
   const pc = (x) => Math.round(x * 100) + '%', fx = (f, n) => n >= 5 ? '×' + f.toFixed(2) + ' (' + n + ' hits)' : n + ' hit' + (n === 1 ? '' : 's') + ', need 5';
   const last = DMG.rows[DMG.rows.length - 1];
   const tip = DMG.rows.slice(-12).reverse().map((r) => `${r.who}: ${r.move} on ${MON[r.foe] ? MON[r.foe].name : r.foe}: projected ${pc(r.predicted)}, actual ${pc(r.actual)}${r.conds.length ? ' [' + r.conds.join(', ') + ']' : ''}${r.skip ? ' (not counted: ' + r.skip + ')' : ''}`).join('\n');
-  setHTML($('dmgChk'), `<span title="${esc(tip)}">Damage check · normal ${fx(DMG.factors.normal, DMG.counts.normal)} · Max ${fx(DMG.factors.max, DMG.counts.max)} · last: ${esc(last.move)}${last.conds.length ? ' (' + esc(last.conds.join(', ')) + ')' : ''} projected ${pc(last.predicted)}, actual ${pc(last.actual)}${last.skip ? ' (' + esc(last.skip) + ')' : ''}</span>`);
+  setHTML($('dmgChk'), `<div title="${esc(tip)}"><div>Damage check · normal ${fx(DMG.factors.normal, DMG.counts.normal)} · Max ${fx(DMG.factors.max, DMG.counts.max)}</div><div>Last: ${esc(last.move)}${last.conds.length ? ' (' + esc(last.conds.join(', ')) + ')' : ''} projected ${pc(last.predicted)}, actual ${pc(last.actual)}${last.skip ? ' (' + esc(last.skip) + ')' : ''}</div></div>`);
 }
 
 document.addEventListener('click', (e) => {
