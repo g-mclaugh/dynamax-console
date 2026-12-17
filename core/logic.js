@@ -328,6 +328,62 @@ const myNameOf = (s) => (s.pick && s.pick.players && s.pick.players[0]) || null;
 function usedBy(f, name) {
   return ((f && f.used) || []).map((u) => ({ move: u.move, turn: u.turn, mine: !!name && nrm(u.who) === nrm(name) }));
 }
+// The fight's state for the page, all from the battle log: each side's stat changes and status, what is up on the field (screens,
+// Tailwind, Trick Room, weather, terrain), and the projected turn order by Speed (stages, paralysis, Tailwind, Trick Room).
+// Priority moves and Speed ties can change the order; a boss that acts twice moves a second time later in the turn (the log shows it
+// both right after its first move and last), so that one is shown apart.
+const STAGE_NAME = { atk: 'Atk', def: 'Def', spa: 'Sp. Atk', spd: 'Sp. Def', spe: 'Speed' };
+const FIELD_TURNS = { 'Reflect': 5, 'Light Screen': 5, 'Aurora Veil': 5, 'Tailwind': 4, 'Safeguard': 5, 'Mist': 5, 'Trick Room': 5 };
+function fightState(s, ctl, data) {
+  const adv = getAdvisor(data), f = s.fight || {}, m = f.mods || {}, turn = f.turn || 1;
+  // run2 keys players by their lower-cased name ('foe' for the foe): match them the way names are matched everywhere else
+  const nk = (k) => (k === 'foe' ? 'foe' : nrm(k));
+  const st = Object.fromEntries(Object.entries(m.stages || {}).map(([k, v]) => [nk(k), v]));
+  const burned = (m.burned || []).map(nk), para = (m.para || []).map(nk);
+  const helped = (m.helped || []).map(nk);
+  const chips = (key) => {
+    const out = Object.entries(st[key] || {}).filter(([, v]) => v).map(([k, v]) => ({ t: `${v > 0 ? '+' : ''}${v} ${STAGE_NAME[k] || k}`, good: v > 0 }));
+    if (burned.includes(key)) out.push({ t: 'burned', good: false });
+    if (para.includes(key)) out.push({ t: 'paralyzed', good: false });
+    if (helped.includes(key)) out.push({ t: 'Helping Hand', good: true });
+    return out;
+  };
+  const team = buildTeam(s, ctl, adv), meKey = nrm(team[0].name || '');
+  const foeChips = chips('foe');
+  if (f.foe_status) foeChips.push({ t: { brn: 'burned', par: 'paralyzed', psn: 'poisoned', slp: 'asleep', frz: 'frozen' }[f.foe_status] || f.foe_status, good: true });
+  for (const [k, n] of Object.entries(m.screens || {})) foeChips.push({ t: `${{ reflect: 'Reflect', light: 'Light Screen', veil: 'Aurora Veil' }[k] || k} ${n}`, good: false, title: 'the foe\'s screen: turns left' });
+  // our side's field effects: the last use of each, while it lasts
+  const field = [];
+  if (f.weather) field.push({ t: f.weather[0].toUpperCase() + f.weather.slice(1) });
+  if (f.terrain) field.push({ t: f.terrain[0].toUpperCase() + f.terrain.slice(1) + ' Terrain' });
+  const last = {};
+  for (const u of f.used || []) if (FIELD_TURNS[u.move] && (!last[u.move] || u.turn >= last[u.move])) last[u.move] = u.turn;
+  const up = {};
+  const ours = [];
+  for (const [mv, t] of Object.entries(last)) { const left = FIELD_TURNS[mv] - (turn - t); if (left > 0 && turn >= t) { up[mv] = left; (mv === 'Trick Room' ? field : ours).push({ t: `${mv} ${left}`, good: true, title: 'your side: turns left' }); } }
+  // turn order
+  const spe = (id, key, ours) => {
+    const mon = id && adv.mon(id); if (!mon) return null;
+    let v = DMX.statsAt(mon)[5];
+    const n = (st[key] || {}).spe || 0;
+    v *= n >= 0 ? (2 + n) / 2 : 2 / (2 - n);
+    if (key === 'foe' ? f.foe_status === 'par' : para.includes(key)) v *= 0.5;
+    if (ours && up['Tailwind']) v *= 2;
+    return Math.floor(v);
+  };
+  const down = (f.down || []).map(nrm);
+  const order = [];
+  team.forEach((t, i) => {
+    const id = i === 0 ? (s.battle && s.battle.me) || t.mon : t.mon, key = nrm(t.name || '');
+    if (!id) return;
+    order.push({ name: t.name || (i === 0 ? 'You' : 'P' + (i + 1)), mon: id, spe: spe(id, key, true), me: i === 0, down: down.includes(key) });
+  });
+  const foe = s.battle && s.battle.foe;
+  if (foe) order.push({ name: (adv.mon(foe) || {}).name || 'Foe', mon: foe, spe: spe(foe, 'foe', false), foe: true, twice: !!f.weak });
+  const tr = !!up['Trick Room'];
+  order.sort((a, b) => ((b.spe ?? -1) - (a.spe ?? -1)) * (tr ? -1 : 1));
+  return { me: chips(meKey).concat(ours), foe: foeChips, field, order, trickRoom: tr };
+}
 // Projected vs actual damage: each hit the console measured (run2 dmg_obs: the foe's HP bar before and after) against what the calc
 // expects under the same conditions, all read off the battle log: stat stages on both sides, crits, burns, Helping Hand, the foe's
 // screens, weather. Only what cannot be measured is left out: misses, finishing blows (the bar ran out), unreadable bars.
@@ -587,4 +643,4 @@ function computeScientist(s, ctl, data) {
     better: Math.round(x.better * 100), verdict: x.better >= 0.6 ? 'take' : x.better >= 0.45 ? 'maybe' : 'pass' }));
   return res;
 }
-if (typeof module !== 'undefined') module.exports = { compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf, ranksOf, gradeOf, damageCheck };
+if (typeof module !== 'undefined') module.exports = { fightState, compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf, ranksOf, gradeOf, damageCheck };

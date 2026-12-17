@@ -73,25 +73,37 @@
   .mon .sub{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
   /* "now" panel pieces */
   .hero{font-size:44px;font-weight:900;line-height:1.08;margin:6px 0 4px;background:linear-gradient(90deg,#fff,#ffd0dc);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .call{display:inline-block;margin-top:4px;padding:8px 16px;border-radius:12px;font-weight:900;font-size:20px;letter-spacing:.04em}
+  .call{display:inline-block;margin-top:4px;padding:6px 14px;border-radius:12px;font-weight:900;font-size:18px;letter-spacing:.04em;max-width:100%;box-sizing:border-box}
   .call.now{background:linear-gradient(90deg,#ff2d55,#b26bff);color:#fff;box-shadow:0 0 22px rgba(255,45,85,.55)}
   .call.hold{background:#2a2f45;color:#ffd98a;border:1px solid #6b5a2a}
-  .vs{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);align-items:center;gap:8px;margin:12px 0 16px}
-  .fc{height:178px;border-radius:16px;background:var(--panel2);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:10px 14px 12px;min-width:0}
+  .vs{display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr);align-items:stretch;gap:6px;margin:8px 0 8px}
+  .fc{border-radius:16px;background:var(--panel2);border:1px solid var(--line);display:grid;grid-template-columns:60px minmax(0,1fr);column-gap:10px;align-items:center;padding:8px 12px 10px;min-width:0}
+  .fc .fr{min-width:0}
+  .fc .mods{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;min-height:20px}
+  .mc{font-size:12px;font-weight:800;padding:1px 7px;border-radius:999px;background:#2a2f45;color:#cfd6ea;white-space:nowrap}
+  .mc.good{background:rgba(34,224,107,.18);color:#7ff0a8}.mc.bad{background:rgba(255,77,109,.18);color:#ff9fb1}
+  .order{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;margin:0 0 8px;font-size:13px;min-width:0}
+  .order .lab{color:var(--dim);font-weight:800;letter-spacing:.08em;text-transform:uppercase;font-size:11px;margin-right:4px;flex:none}
+  .oc{display:inline-flex;align-items:center;gap:3px;padding:1px 6px 1px 1px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);min-width:0;max-width:112px}
+  .oc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+  .oc.me{border-color:#6a3a8f}.oc.foe{border-color:#7a2a48;background:rgba(255,61,127,.12)}.oc.down{opacity:.4}
+  .oc b{flex:none;color:var(--pink);font-size:12px}
+  .order .ar{color:var(--dim);flex:none}
   .fc.foe{border-color:#5a2140;background:linear-gradient(180deg,rgba(255,61,127,.12),var(--panel2))}
-  .fc .side{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--dim);align-self:flex-start}
+  .fc .side{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--dim);display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
   .formsw{padding:1px 8px;font-size:11px;line-height:14px;border-radius:999px;margin:0 2px;vertical-align:middle}
-  .fc .fm{height:16px;font-size:13px;font-weight:700;color:#c9b6ff;letter-spacing:.04em;line-height:16px}
-  .fc .nm{font-size:23px;font-weight:900;line-height:1.15;white-space:nowrap}
-  .fc .sub{display:flex;gap:6px;margin-top:6px;height:24px}
-  .fc .hpl{display:flex;align-items:center;gap:8px;width:100%;margin-top:auto}
+  .fc .fm{font-size:12px;font-weight:700;color:#c9b6ff;letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis}
+  .fc .nm{font-size:21px;font-weight:900;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fc .sub{display:flex;gap:4px;margin-top:3px;height:20px}.fc .sub .tc{padding:1px 7px 1px 2px;font-size:11px;gap:3px}.fc .sub .tc img{width:14px;height:14px}
+  .fc .hpl{display:flex;align-items:center;gap:8px;width:100%;margin-top:6px}
   .fc .hpl .hp{flex:1;width:auto;margin:0}
   .fc .hpl b{font-size:14px;width:40px;text-align:right}
   .vs .x{text-align:center;font-weight:900;color:var(--pink);font-size:26px;font-style:italic}
   .hp{height:10px;border-radius:6px;background:#2a2f45;overflow:hidden;margin-top:8px;width:200px}
   .hp i{display:block;height:100%;background:var(--green)}
   .rows{display:flex;flex-direction:column;gap:10px}
-  .rows.fight{gap:8px}.rows.fight .row{padding:8px 14px}.rows.fight .n{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rows.fight .row>div:first-child{min-width:0}.rows.fight .n .from{font-size:15px;font-weight:600;opacity:.7}
+  #now.tight .rows.fight .row:not(.best) .t{display:none}#now.tighter .rows.fight .t,#now.tighter .fc .sub{display:none}
+  .rows.fight{gap:6px}.rows.fight .row{padding:5px 14px}.rows.fight .t{font-size:13px;margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rows.fight .n{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rows.fight .row>div:first-child{min-width:0}.rows.fight .n .from{font-size:15px;font-weight:600;opacity:.7}
   .row{display:grid;grid-template-columns:1fr 170px 64px;align-items:center;gap:14px;padding:12px 14px;border-radius:12px;background:var(--panel2);border:1px solid transparent}
   .row.best{border-color:var(--green);background:linear-gradient(90deg,rgba(34,224,107,.18),rgba(34,224,107,.03))}
   .row.out{opacity:.4}
@@ -161,9 +173,10 @@
   .minis .mini{padding:2px;border-radius:8px;line-height:0}
   .boss{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 10px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);width:110px;font-weight:800;font-size:14px}
   .boss.on{border-color:var(--pink);box-shadow:0 0 16px rgba(255,61,127,.5);background:linear-gradient(180deg,rgba(255,61,127,.25),transparent)}
-  .fix{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-  .fix .l{width:66px;font-weight:800;color:var(--dim);font-size:14px}
-  .fix button{padding:6px 10px;font-size:14px}
+  .fix{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:6px}
+  .fix .l{width:58px;font-weight:800;color:var(--dim);font-size:14px}
+  .fix button{padding:4px 9px;font-size:13px}
+  #corr{display:flex;flex-direction:column}#corrBody{flex:1;min-height:0;overflow:auto}
   .log{font-size:15px;line-height:1.5;color:#c9d1e6;max-height:100%;overflow:hidden}
   .log div{padding:3px 0;border-bottom:1px solid #1f2438}
   a{color:#ff8fb3;text-decoration:none;font-weight:700}
@@ -211,13 +224,13 @@
       </section>
     </div>
     <div class="col">
-      <section class="panel" style="flex:none"><h3>Final boss</h3><div class="bosses" id="bossChips"></div><div style="margin-top:10px;display:flex;gap:8px"><select id="boss" style="flex:1"></select><select id="bossType" title="The boss's type, if the map's was misread" style="width:150px"></select><button id="bossUnk" title="The boss is not known (Anything is fine, a friend's lobby)">? Unknown</button></div></section>
+      <section class="panel" style="flex:none"><h3>Final boss</h3><div class="bosses" id="bossChips"></div><div style="margin-top:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><select id="boss" style="grid-column:1/-1;min-width:0"></select><select id="bossType" title="The boss's type, if the map's was misread" style="min-width:0"></select><button id="bossUnk" title="Tap when the boss is not known (Anything is fine, a friend's lobby): the advice plans against every legendary of the boss's type">Boss not known</button></div></section>
       <section class="panel" style="flex:none"><h3>My Pokémon <span class="tag dim" id="meNote"></span></h3><div id="meCard" class="mon" style="margin-bottom:10px"></div><select id="me"></select></section>
       <section class="panel" style="flex:none"><h3>Players</h3><div id="who" class="fix"></div><div id="countRow" class="fix"><span class="l">People</span><span id="humans"></span></div><div class="dim" style="font-size:14px">Real players are the names seen in the lobby while you invite others. Tap a name to switch real / CPU.</div></section>
-      <section class="panel" style="flex:1"><h3>Corrections</h3>
-        <div class="dim" style="font-size:14px;margin-bottom:8px">Path taken (normally worked out from each foe):</div><div id="rows"></div>
-        <div class="dim" style="font-size:14px;margin:12px 0 8px">Row to plan for:</div><div class="fix" id="rowBtns"></div>
-      </section>
+      <section class="panel" id="corr" style="flex:1"><h3>Corrections</h3><div id="corrBody">
+        <div class="fix"><span class="dim" style="font-size:14px;margin-right:6px">Row to plan for:</span><span id="rowBtns" style="display:contents"></span></div>
+        <div class="dim" style="font-size:13px;margin:6px 0">Path taken (normally worked out from each foe):</div><div id="rows"></div>
+      </div></section>
     </div>
   </main>
 </div>
@@ -282,15 +295,16 @@ function drawNow(s) {
       // the turn counts up when the command menu comes back: on the menus you are choosing it, off them it is being played out
       const tn = (s.fight && s.fight.turn) || 0, tturn = !tn ? 'starting' : s.fight.choosing ? `<span class="${tn >= 8 ? 'bad' : 'good'}">choose turn ${tn}/10</span>` : `turn ${tn}/10 playing`;
       tag = `Fight ${s.fight_no || '?'} · ${tturn}` + (s.fight && s.fight.weak ? ' · <span class="bad">acts twice</span>' : '');
-      const vs = `<div class="vs">${fightCard(b.me || ctl.me, s.fight && s.fight.me_down ? 0 : b.hp != null && b.hpmax ? b.hp / b.hpmax : null, 'YOU', '')}<div class="x">VS</div>${fightCard(b.foe, b.foe_hp, 'FOE', 'foe', s.fight_no)}</div>`;
+      let fs = null; try { fs = fightState(s, ctl, data); } catch (e) { console.warn(e); }
+      const vs = `<div class="vs">${fightCard(b.me || ctl.me, s.fight && s.fight.me_down ? 0 : b.hp != null && b.hpmax ? b.hp / b.hpmax : null, 'YOU', '', 0, fs && fs.me)}<div class="x">VS</div>${fightCard(b.foe, b.foe_hp, 'FOE', 'foe', s.fight_no, fs && fs.foe)}</div>` + orderLine(fs);
       if (ft.ok && ft.cheer) {
         h = vs + `<div class="hero" style="font-size:34px;margin:0">📣 Cheer</div><div class="dim" style="margin-top:10px;font-size:18px">${esc(ft.notes[0])}</div>`;
       } else if (ft.ok) {
         const call = ft.dyn && ft.dyn.call;
         const dyn = !ft.maxed && call === 'now' && s.fight.dynamax.ready ? '<span class="call now">DYNAMAX NOW</span>' : call === 'first' ? '<span class="call hold">Dynamax next turn</span>' : call === 'hold' ? '<span class="call hold">Hold Dynamax for the boss</span>' : call === 'skip' ? '<span class="call hold">No Dynamax: finish it</span>' : call === 'pass' && ft.dmaxBy ? `<span class="call hold">Let ${esc(ft.dmaxBy.name)} Dynamax</span>` : ft.maxed ? '<span class="call now">DYNAMAXED</span>' : '';
         const rows = ft.menu.filter((m) => m.label).map((m) => `<div class="row ${m.pick ? 'best' : ''} ${m.out ? 'out' : ''}"><div><div class="n">${esc(m.label)}${m.from ? ` <span class="from">(${esc(m.from)})</span>` : ''}</div><div class="t">${esc(m.out ? 'no PP left' : m.tag)}</div></div><div class="bar"><i style="width:${Math.round((m.score || 0) * 100)}%"></i></div><div class="sc dmg">${dmgCell(m)}</div></div>`).join('');
-        h = vs + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="hero" style="font-size:34px;margin:0">${esc(ft.headline)}</div>${dyn}</div>${ft.turnNote ? `<div class="${ft.race ? 'bad' : 'dim'}" style="font-size:16px;margin-top:8px;font-weight:${ft.race ? 800 : 500}">⏱ ${esc(ft.turnNote)}</div>` : ''}<div style="height:12px"></div>${rows && !ft.turnNote ? '<div class="dim legend">Bar: how good the move is this turn. Right: damage it should do to the foe’s HP bar.</div>' : ''}<div class="rows fight">${rows || '<div class="dim">Open the move menu to score your moves.</div>'}</div>` +
-          (ft.dmaxBy ? `<div class="dim" style="margin-top:10px;font-size:16px">⭐ ${esc(ft.dyn && ft.dyn.call === 'pass' ? ft.dyn.text : ft.notes[0])}</div>` : '');
+        h = vs + `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="hero" style="font-size:30px;margin:0">${esc(ft.headline)}</div>${dyn}</div>${ft.turnNote ? `<div class="${ft.race ? 'bad' : 'dim'}" style="font-size:16px;margin-top:8px;font-weight:${ft.race ? 800 : 500}">⏱ ${esc(ft.turnNote)}</div>` : ''}<div style="height:8px"></div><div class="rows fight" title="Bar: how good the move is this turn. Right: the damage it should do to the foe’s HP bar.">${rows || '<div class="dim">Open the move menu to score your moves.</div>'}</div>` +
+          (ft.dmaxBy ? `<div class="dim" style="margin-top:8px;font-size:14px;line-height:1.3">⭐ ${esc(ft.dyn && ft.dyn.call === 'pass' ? ft.dyn.text : ft.notes[0])}</div>` : '');
       } else h = vs + waiting(ft.why);
     } else if (scr === 'swap' || scr === 'catch') {
       const f2 = Object.assign({}, j.foes); if (s.swap && s.swap.new) f2[String(s.fight_no || 0)] = s.swap.new;
@@ -358,18 +372,36 @@ function drawNow(s) {
           `<div class="pair"><div>${spr(F[n], 96, false, fem)}<span>regular</span></div><div>${spr(F[n], 96, true, fem)}<span class="sh">✨ shiny</span></div></div></div>`; }).join('') || '<div class="dim">No catches read this run.</div>'}</div>`;
     } else h = waiting(scr === 'boss_pick' ? 'Choose the legendary you are hunting.' : 'Waiting for a screen to advise on…');
   } catch (e) { h = `<div class="bad">advice failed: ${esc(e.message)}</div>`; }
-  setHTML($('nowTag'), tag); setHTML($('now'), h);
+  setHTML($('nowTag'), tag); setHTML($('now'), h); fitNow();
 }
 // one fixed-size card per side, so every name fits and both sides look the same: sprite, form, name, types, HP
 // the other forms of a Pokemon (Mr. Mime / Galarian Mr. Mime): a button to say the console read the wrong one
 const otherForms = (id) => { const m = MON[id]; return m ? Object.values(MON).filter((x) => x.name === m.name && x.id !== m.id) : []; };
 const formBtns = (id, fight) => otherForms(id).map((x) => `<button class="formsw" data-form="${x.id}" data-fight="${fight}" title="The console read the wrong form: switch to this one">⇄ ${esc(x.form || 'Regular')}</button>`).join('');
-function fightCard(id, hp, side, cls, fight) {
+const modChips = (cs) => (cs || []).map((c) => `<span class="mc ${c.good === true ? 'good' : c.good === false ? 'bad' : ''}"${c.title ? ` title="${esc(c.title)}"` : ''}>${esc(c.t)}</span>`).join('');
+// the Right now panel has a fixed height: when a fight's content runs past it, drop the small reason lines under the moves
+// (the recommended move keeps its own first), so the move list and the Dynamax note stay whole
+function fitNow() {
+  const n = $('now'), over = () => n.scrollHeight > n.clientHeight + 1;
+  n.classList.remove('tight', 'tighter');
+  if (over()) n.classList.add('tight');
+  if (over()) n.classList.add('tighter');
+}
+function fightCard(id, hp, side, cls, fight, mods) {
   const m = MON[id];
   const fb = side === 'FOE' && fight ? formBtns(id, fight) : '';
-  return `<div class="fc ${cls}"><div class="side">${side}</div>${spr(id, 60, false)}<div class="fm">${fb || esc(m && m.form ? m.form : '')}</div>` +
+  return `<div class="fc ${cls}">${spr(id, 60, false)}<div class="fr"><div class="side">${side}<span class="fm">${fb || esc(m && m.form ? m.form : '')}</span></div>` +
     `<div class="nm">${esc(m ? m.name : '?')}</div><div class="sub">${m ? m.types.map(tchip).join('') : ''}</div>` +
-    `<div class="hpl">${hpBar(hp == null ? 1 : hp)}<b>${hp == null ? '' : Math.round(Math.max(0, Math.min(1, hp)) * 100) + '%'}</b></div></div>`;
+    `<div class="hpl">${hpBar(hp == null ? 1 : hp)}<b>${hp == null ? '' : Math.round(Math.max(0, Math.min(1, hp)) * 100) + '%'}</b></div></div>` +
+    `<div class="mods">${modChips(mods) || '<span class="dim" style="font-size:12px">no stat changes</span>'}</div></div>`;
+}
+// projected turn order (Speed, stages, paralysis, Tailwind, Trick Room), then what is up on the field
+function orderLine(fs) {
+  if (!fs || !fs.order.length) return '';
+  const oc = (o) => `<span class="oc ${o.me ? 'me' : ''} ${o.foe ? 'foe' : ''} ${o.down ? 'down' : ''}" title="${esc(o.name)}${o.spe != null ? ' · Speed ' + o.spe : ''}${o.down ? ' · fainted' : ''}">${spr(o.mon, 24, false)}<span>${esc(o.me ? 'You' : o.name)}</span>${o.twice ? '<b>×2</b>' : ''}</span>`;
+  const tw = fs.order.find((o) => o.twice);
+  return `<div class="order" title="By Speed: priority moves and ties can change it${tw ? '. It acts twice: its second move comes later in the turn, sometimes right after the first, sometimes last' : ''}"><span class="lab">${fs.trickRoom ? 'Order (Trick Room)' : 'Turn order'}</span>${fs.order.map(oc).join('<span class="ar">›</span>')}</div>` +
+    (fs.field.length ? `<div class="order"><span class="lab">Field</span>${modChips(fs.field)}</div>` : '');
 }
 // two standings among all rentals: for this run (boss and route) and in general; "top 10%" reads better than a raw score
 const standing = (p) => (p >= 50 ? `top ${Math.max(1, 100 - p)}%` : `bottom ${Math.max(1, p)}%`);

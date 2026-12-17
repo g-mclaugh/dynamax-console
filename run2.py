@@ -1303,7 +1303,7 @@ class Run:
     def new_mods():
         """What this fight's battle log says changes damage: stat stages per player ('foe' for the foe), burns, Helping Hand
         (player -> turns it boosted them), and the foe's own screens (kind -> turn put up)."""
-        return dict(stages={}, burned=set(), helped={}, screens={}, seen=[])
+        return dict(stages={}, burned=set(), para=set(), helped={}, screens={}, seen=[])
 
     STAT_KEY = {'attack': 'atk', 'defense': 'def', 'sp.atk': 'spa', 'spatk': 'spa', 'sp.def': 'spd', 'spdef': 'spd', 'speed': 'spe'}
 
@@ -1336,9 +1336,13 @@ class Run:
         if bm:
             mods['burned'].add(bm.group(1).lower())
         # a faint ends it all for that player (the Pokemon comes back at full HP, no status, no stat changes); a cure ends the burn
+        pm = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? is paralyzed", m0, re.I)
+        if pm:
+            mods.setdefault('para', set()).add(pm.group(1).lower())
         fm = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? (fainted|was cured|.*cured its burn)", m0, re.I)
         if fm:
             mods['burned'].discard(fm.group(1).lower())
+            mods.setdefault('para', set()).discard(fm.group(1).lower())
             if fm.group(2).lower() == 'fainted':
                 mods['stages'].pop(fm.group(1).lower(), None)
         # "Sophie's Bellossom is ready to help Dedenne!": the game names the Pokemon helped, so find whose it is
@@ -1356,6 +1360,16 @@ class Run:
         sc = re.match(r"^(Reflect|Light Screen|Aurora Veil) made the opposing", m0, re.I)
         if sc:
             mods['screens'][{'reflect': 'reflect', 'light screen': 'light', 'aurora veil': 'veil'}[sc.group(1).lower()]] = self.turn
+
+    def mods_view(self):
+        """This fight's stat stages, burns, paralysis, Helping Hand this turn and the foe's screens (turns left), for the page."""
+        m = self.__dict__.get('fight_mods')
+        if not isinstance(m, dict) or 'stages' not in m or not self.fight_no:
+            return None
+        return dict(stages={k: {s: v for s, v in st.items() if v} for k, st in m['stages'].items() if any(st.values())},
+                    burned=sorted(m['burned']), para=sorted(m.get('para', ())),
+                    helped=sorted(k for k, t in m['helped'].items() if self.turn in t and k != '?'),
+                    screens={k: 5 - (self.turn - t) for k, t in m['screens'].items() if self.turn - t < 5})
 
     def close_hit(self):
         """The hit being measured is over (the next move, a faint, the catch): what the foe's HP bar lost is its damage."""
@@ -1593,7 +1607,7 @@ class Run:
                           dynamax_pos=dict(x=S.DMAX_BTN[0], y=S.DMAX_BTN[1]), msg=self.msg, t=self.battle_t)
         st = dict(screen=screen, updated=v['t'], seq=self.seq, run_no=getattr(self, 'run_no', 0), fight_no=self.fight_no, bosses=self.boss_cands(b), boss_type_auto=self.auto_boss_type(),
                   pick=self.pick, battle=battle,
-                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weather=getattr(self, 'weather', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:], used=getattr(self, 'used', []),
+                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weather=getattr(self, 'weather', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:], used=getattr(self, 'used', []), mods=self.mods_view(),
                              me_down=self.me_down(), down=sorted(self.down)),
                   route=dict(b.get('route') or dict(labels=[]), hearts=self.hearts()), map=b.get('map'), party=self.party(b),
                   encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor')) if screen == 'items' and self.items else b.get('encounter'),

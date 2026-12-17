@@ -24,7 +24,8 @@ var DMX = (() => {
     FOE_HP: () => FOE_HP,
     HP_FRAC: () => HP_FRAC,
     ROW_SIZES: () => ROW_SIZES,
-    layoutLair: () => layoutLair
+    layoutLair: () => layoutLair,
+    statsAt: () => statsAt
   });
 
   // core/src/calc.ts
