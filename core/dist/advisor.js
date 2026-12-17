@@ -378,7 +378,7 @@ var DMX = (() => {
       if (!asMax && failsNow(mv.name, { turn: 2, ...now, myTypes: me.types, foeTypes: foe.types })) v = 0;
       if (!asMax && mv.name === "Sucker Punch") v *= 0.8;
       let doubled = false;
-      if (!asMax && ["Payback", "Revenge", "Avalanche"].includes(mv.name) && statsAt(me)[5] < statsAt(foe)[5]) {
+      if (!asMax && ["Payback", "Revenge", "Avalanche"].includes(mv.name) && !(now?.beforeFoe ?? statsAt(me)[5] >= statsAt(foe)[5])) {
         v *= mv.name === "Payback" ? 2 : 1.35;
         doubled = mv.name === "Payback";
       }
@@ -939,7 +939,7 @@ var DMX = (() => {
       const pressure = foe.ability === "Pressure";
       const mySt = (cat) => i.status === "par" ? 0.75 : i.status === "brn" && cat === "physical" ? 0.5 : 1;
       const attacks = this.damaging(me).map((mv) => {
-        const n0 = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather });
+        const n0 = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather, beforeFoe: i.beforeFoe });
         const mx0 = this.attackValue(me, mv, foe, true, { weather: i.weather });
         const n = { ...n0, v: n0.v * calN }, mx = { ...mx0, v: mx0.v * calM };
         const gone = !maxed && noEffectNow(mv.name, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain });
@@ -1019,7 +1019,7 @@ var DMX = (() => {
           if (i.foeHp != null && i.foeHp <= myDmg * 1.1) {
             score = Math.max(score * 1.3, bestN * 1.05);
             tags.unshift("priority: finishes it before it moves");
-          } else if (worst >= 1 && statsAt(me)[5] < statsAt(foe)[5]) {
+          } else if (worst >= 1 && !(i.beforeFoe ?? statsAt(me)[5] >= statsAt(foe)[5])) {
             score *= 1.15;
             tags.push("priority: hits before it can knock you out");
           } else tags.push("priority");

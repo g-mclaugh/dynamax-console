@@ -400,6 +400,15 @@ function fightState(s, ctl, data) {
   order.sort((a, b) => ((b.spe ?? -1) - (a.spe ?? -1)) * (tr ? -1 : 1));
   return { me: chips(meKey).concat(ours), foe: foeChips, field, order, trickRoom: tr };
 }
+// Whether a player (null = you) moves before the foe this turn, by the same turn order the page shows; null when it can't be told
+function beforeFoe(s, ctl, data, name) {
+  try {
+    const o = fightState(s, ctl, data).order;
+    const me = name == null ? o.findIndex((x) => x.me) : o.findIndex((x) => !x.foe && nrm(x.name) === nrm(name)), foe = o.findIndex((x) => x.foe);
+    if (me < 0 || foe < 0 || o[me].spe == null || o[foe].spe == null || o[me].spe === o[foe].spe) return null;
+    return me < foe;
+  } catch (e) { return null; }
+}
 // Projected vs actual damage: each hit the console measured (run2 dmg_obs: the foe's HP bar before and after) against what the calc
 // expects under the same conditions, all read off the battle log: stat stages on both sides, crits, burns, Helping Hand, the foe's
 // screens, weather. Only what cannot be measured is left out: misses, finishing blows (the bar ran out), unreadable bars.
@@ -473,7 +482,7 @@ function computeFight(s, ctl, data, memo) {
       dyn: maxed ? 'active' : f.dynamax.ready === true ? 'available' : 'unavailable', allies: 3, humans: humans - 1,
       pp, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
       foeStatus: f.foe_status || null, terrain: f.terrain || null, weather: f.weather || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null, paceTurns: paceOf(f, b),
-      used: usedBy(f, myNameOf(s)), cal: (memo && memo.cal) || null });
+      used: usedBy(f, myNameOf(s)), cal: (memo && memo.cal) || null, beforeFoe: beforeFoe(s, ctl, data, null) });
   } catch (e) { res.why = 'Advisor error: ' + e.message; return res; }
   res.ok = true; res.headline = r.headline; res.dyn = r.dyn; res.notes = r.notes; res.maxed = maxed;
   res.race = !!r.race; res.turnNote = r.notes.find((n) => /^Turn /.test(n)) || null;
@@ -623,7 +632,7 @@ function computeTeam(s, ctl, data, foes, memo) {
         const mx = !!(f.dynamax && f.dynamax.mate && m.name && nrm(f.dynamax.mate) === nrm(m.name));   // they Dynamaxed (seen in the battle log)
         const r = adv.adviseBattle({ me: adv.mon(m.mon), hp: m.hp, foe, turn: Math.max(1, f.turn || 1), dyn: mx ? 'active' : 'unavailable', allies: 3, humans: humansOf(s, ctl) - 1,
           pp: null, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
-          foeStatus: f.foe_status || null, twice: !!f.weak, terrain: f.terrain || null, weather: f.weather || null, used: usedBy(f, m.name), cal: (memo && memo.cal) || null });
+          foeStatus: f.foe_status || null, twice: !!f.weak, terrain: f.terrain || null, weather: f.weather || null, used: usedBy(f, m.name), cal: (memo && memo.cal) || null, beforeFoe: beforeFoe(s, ctl, data, m.name) });
         const p = r.rows.find((x) => x.pick) || r.rows[0];
         row.move = p ? p.move : null; row.label = p ? (mx && p.cat !== 'status' ? p.maxName || p.move : mx ? 'Max Guard' : p.label) : null;
         row.tag = p && p.tags ? p.tags[0] || '' : '';

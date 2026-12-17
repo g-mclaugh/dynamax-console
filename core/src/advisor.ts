@@ -131,7 +131,7 @@ export class Advisor {
 
   // ---------------------------------------------------------------- single moves
   /** How much a damaging move is worth in a normal turn, as a fraction of the foe's HP (accuracy and drawbacks included). */
-  attackValue(me: Mon, mv: Move, foe: Mon, asMax = false, now?: { terrain?: string | null; foeStatus?: Status | null; turn?: number; weather?: string | null }) {
+  attackValue(me: Mon, mv: Move, foe: Mon, asMax = false, now?: { terrain?: string | null; foeStatus?: Status | null; turn?: number; weather?: string | null; beforeFoe?: boolean | null }) {
     const h = hit(this.d, me, mv, foe, { asMax, weather: now?.weather });
     let v = h.frac * (asMax ? 1 : Math.min(1, ((mv.acc ?? 100) / 100) * (me.accMult ?? 1)));
     if (!asMax && TWO_TURN.has(mv.name) && !(now?.weather === 'sun' && SUN_ONE_TURN.has(mv.name))) v *= SEMI_INVULNERABLE.has(mv.name) ? 0.65 : 0.55;
@@ -139,7 +139,7 @@ export class Advisor {
     if (!asMax && mv.name === 'Sucker Punch') v *= 0.8;
     // Payback doubles when the foe has moved first, i.e. when you are slower; Revenge/Avalanche only if it hit you (it may target someone else)
     let doubled = false;
-    if (!asMax && ['Payback', 'Revenge', 'Avalanche'].includes(mv.name) && statsAt(me)[5] < statsAt(foe)[5]) {
+    if (!asMax && ['Payback', 'Revenge', 'Avalanche'].includes(mv.name) && !(now?.beforeFoe ?? statsAt(me)[5] >= statsAt(foe)[5])) {
       v *= mv.name === 'Payback' ? 2 : 1.35; doubled = mv.name === 'Payback';
     }
     // hurting yourself: recoil (Double-Edge, Brave Bird: a share of the damage dealt, in HP points) and Life Orb (10% a hit).
@@ -626,6 +626,9 @@ export class Advisor {
     used?: UsedMove[] | null;
     /** how far the calc's damage is off, measured on earlier hits (the console's damage log) */
     cal?: DamageCal | null;
+    /** you move before the foe this turn: the console's turn order (stages, paralysis, Tailwind, Trick Room, Speed abilities);
+     *  missing = plain Speed */
+    beforeFoe?: boolean | null;
   }) {
     const foe = withStages(i.foe, i.foeStages);
     const me = withStages(this.tf(i.me, i.foe), i.stages);
@@ -655,7 +658,7 @@ export class Advisor {
     // your own status: paralysis loses a quarter of your turns, a burn halves physical damage
     const mySt = (cat: string) => (i.status === 'par' ? 0.75 : i.status === 'brn' && cat === 'physical' ? 0.5 : 1);
     const attacks = this.damaging(me).map((mv) => {
-      const n0 = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather });
+      const n0 = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather, beforeFoe: i.beforeFoe });
       const mx0 = this.attackValue(me, mv, foe, true, { weather: i.weather });
       const n = { ...n0, v: n0.v * calN }, mx = { ...mx0, v: mx0.v * calM };
       // a move that would do nothing now (Future Sight already on its way) is not a usable attack this turn
@@ -745,7 +748,7 @@ export class Advisor {
       if (!maxed && (mv.prio ?? 0) > 0 && score > 0) {
         const myDmg = src.v / FOE_HP;
         if (i.foeHp != null && i.foeHp <= myDmg * 1.1) { score = Math.max(score * 1.3, bestN * 1.05); tags.unshift('priority: finishes it before it moves'); }   // any finishing hit will do: the one that lands first wins
-        else if (worst >= 1 && statsAt(me)[5] < statsAt(foe)[5]) { score *= 1.15; tags.push('priority: hits before it can knock you out'); }
+        else if (worst >= 1 && !(i.beforeFoe ?? statsAt(me)[5] >= statsAt(foe)[5])) { score *= 1.15; tags.push('priority: hits before it can knock you out'); }
         else tags.push('priority');
       }
       if (TWO_TURN.has(n) && !maxed && !(i.weather === 'sun' && SUN_ONE_TURN.has(n))) {
