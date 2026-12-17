@@ -329,16 +329,31 @@ function usedBy(f, name) {
   return ((f && f.used) || []).map((u) => ({ move: u.move, turn: u.turn, mine: !!name && nrm(u.who) === nrm(name) }));
 }
 // Projected vs actual damage: each hit the console measured (run2 dmg_obs: the foe's HP bar before and after) against what the calc
-// expected. Hits the calc cannot judge are left out: crits, misses, finishing blows (the bar ran out), stat changes on either side,
-// burns, Helping Hand. `factors` (median measured/projected, normal hits and Max Moves) feed back into the fight advice.
+// expects under the same conditions, all read off the battle log: stat stages on both sides, crits, burns, Helping Hand, the foe's
+// screens, weather. Only what cannot be measured is left out: misses, finishing blows (the bar ran out), unreadable bars.
+// `factors` (median measured/projected, normal hits and Max Moves) feed back into the fight advice.
+const STN = { atk: 'Atk', spa: 'Sp. Atk', def: 'Def', spd: 'Sp. Def' };
+function hitConds(o) {
+  const c = [];
+  const st = (x, foe) => Object.entries(x || {}).forEach(([k, v]) => v && c.push(`${foe ? 'foe ' : ''}${v > 0 ? '+' : ''}${v} ${STN[k] || k}`));
+  if (o.crit) c.push('crit');
+  st(o.atk_st, false); st(o.foe_st, true);
+  if (o.burned) c.push('burned');
+  if (o.helped) c.push('Helping Hand');
+  for (const k of o.screens || []) c.push('foe ' + ({ reflect: 'Reflect', light: 'Light Screen', veil: 'Aurora Veil' }[k] || k));
+  if (o.weather) c.push(o.weather);
+  return c;
+}
 function damageCheck(obs, data) {
   const adv = getAdvisor(data), rows = [];
   for (const o of obs || []) {
-    const pr = adv.predictHit(o.mon, o.move, o.foe, { weather: o.weather });
+    const pr = adv.predictHit(o.mon, o.move, o.foe, { weather: o.weather, atkStages: o.atk_st, foeStages: o.foe_st, crit: !!o.crit, burned: !!o.burned, helped: !!o.helped, screens: o.screens });
     if (!pr || pr.frac <= 0) continue;
     const actual = Math.max(0, (o.hp0 || 0) - (o.hp1 || 0));
-    const skip = o.crit ? 'critical hit' : o.miss ? 'missed or blocked' : o.ko ? 'finished the foe' : o.foe_def || o.atk_mod ? 'stat changes' : o.burned ? 'burned' : o.helped ? 'Helping Hand' : actual <= 0.005 ? 'no damage read' : '';
-    rows.push({ t: o.t, who: o.who, me: !!o.me, mon: o.mon, foe: o.foe, move: o.move, asMax: pr.asMax, base: pr.move, predicted: pr.frac, actual, ratio: actual / pr.frac, skip });
+    // older log lines (before Dec 16) only flagged stat changes and Helping Hand, without the stages: those can't be predicted
+    const old = o.atk_st === undefined && (o.foe_def || o.atk_mod || o.helped);
+    const skip = o.miss ? 'missed or blocked' : o.ko ? 'finished the foe' : actual <= 0.005 ? 'no damage read' : o.help_unsure ? 'Helping Hand on someone' : old ? 'stat changes (old log)' : '';
+    rows.push({ t: o.t, who: o.who, me: !!o.me, mon: o.mon, foe: o.foe, move: o.move, asMax: pr.asMax, base: pr.move, predicted: pr.frac, actual, ratio: actual / pr.frac, skip, conds: hitConds(o) });
   }
   const med = (a) => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), k = b.length >> 1; return b.length % 2 ? b[k] : (b[k - 1] + b[k]) / 2; };
   const good = rows.filter((r) => !r.skip && r.ratio > 0.2 && r.ratio < 5);

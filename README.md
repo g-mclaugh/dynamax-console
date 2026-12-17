@@ -85,8 +85,9 @@ To stop, close the black window (or press Ctrl+C in it).
   console is already sharing is refused. Friends without a console can join the room on the site as their player number and still get
   their move, swap, scientist and item advice, the route, the team and the shiny check at the end. **Leave room** frees your number.
 - **Damage check** (under the team): what each hit took off the foe's HP bar against what the calc expected, over all your runs
-  (`diag/damage_obs.jsonl`). Once 5 clean hits are measured (no crits, stat changes, burns or Helping Hand), the fight advice scales its
-  damage by the measured factor.
+  (`diag/damage_obs.jsonl`). The projection applies what the battle log says about each hit: stat stages on both sides, crits, burns,
+  Helping Hand, the foe's screens and the weather (a faint or a cure clears a player's burn and stages). Once 5 hits are measured, the
+  fight advice scales its damage by the measured factor. Misses and finishing blows are left out.
 
 ## Silhouette progress
 

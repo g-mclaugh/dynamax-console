@@ -611,8 +611,8 @@ async function drawDamage() {
   if (!DMG || !DMG.rows.length) { setHTML($('dmgChk'), 'Damage check: no hits measured yet.'); return; }
   const pc = (x) => Math.round(x * 100) + '%', fx = (f, n) => n >= 5 ? '×' + f.toFixed(2) + ' (' + n + ' hits)' : n + ' hit' + (n === 1 ? '' : 's') + ', need 5';
   const last = DMG.rows[DMG.rows.length - 1];
-  const tip = DMG.rows.slice(-12).reverse().map((r) => `${r.who}: ${r.move} on ${MON[r.foe] ? MON[r.foe].name : r.foe}: projected ${pc(r.predicted)}, actual ${pc(r.actual)}${r.skip ? ' (not counted: ' + r.skip + ')' : ''}`).join('\n');
-  setHTML($('dmgChk'), `<span title="${esc(tip)}">Damage check · normal ${fx(DMG.factors.normal, DMG.counts.normal)} · Max ${fx(DMG.factors.max, DMG.counts.max)} · last: ${esc(last.move)} projected ${pc(last.predicted)}, actual ${pc(last.actual)}${last.skip ? ' (' + esc(last.skip) + ')' : ''}</span>`);
+  const tip = DMG.rows.slice(-12).reverse().map((r) => `${r.who}: ${r.move} on ${MON[r.foe] ? MON[r.foe].name : r.foe}: projected ${pc(r.predicted)}, actual ${pc(r.actual)}${r.conds.length ? ' [' + r.conds.join(', ') + ']' : ''}${r.skip ? ' (not counted: ' + r.skip + ')' : ''}`).join('\n');
+  setHTML($('dmgChk'), `<span title="${esc(tip)}">Damage check · normal ${fx(DMG.factors.normal, DMG.counts.normal)} · Max ${fx(DMG.factors.max, DMG.counts.max)} · last: ${esc(last.move)}${last.conds.length ? ' (' + esc(last.conds.join(', ')) + ')' : ''} projected ${pc(last.predicted)}, actual ${pc(last.actual)}${last.skip ? ' (' + esc(last.skip) + ')' : ''}</span>`);
 }
 
 document.addEventListener('click', (e) => {

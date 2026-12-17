@@ -394,14 +394,23 @@ var DMX = (() => {
      * battle text names it ("Crunch", "Max Darkness"). A Max Move is matched to the move it came from; null when that is ambiguous.
      */
     predictHit(attId, moveText, foeId, o = {}) {
-      const a0 = this.mon(attId), foe = this.mon(foeId);
-      if (!a0 || !foe) return null;
-      const att = this.tf(a0, foe);
+      const a0 = this.mon(attId), f0 = this.mon(foeId);
+      if (!a0 || !f0) return null;
+      const keep = (st, sign) => st ? Object.fromEntries(Object.entries(st).filter(([, v]) => !o.crit || (v ?? 0) * sign > 0)) : null;
+      const att = withStages(this.tf(a0, f0), keep(o.atkStages, 1)), foe = withStages(f0, keep(o.foeStages, -1));
+      const extra = (mv) => {
+        let k = o.crit ? 1.5 : 1;
+        if (o.burned && mv.cat === "physical" && att.ability !== "Guts") k *= 0.5;
+        if (o.helped) k *= 1.5;
+        const scr = o.screens ?? [];
+        if (!o.crit && (scr.includes("veil") || (mv.cat === "physical" ? scr.includes("reflect") : scr.includes("light")))) k *= 2732 / 4096;
+        return k;
+      };
       const key = moveText.toLowerCase().replace(/[^a-z]/g, "");
       const direct = att.moves.map(this.move).find((mv) => mv && mv.cat !== "status" && mv.name.toLowerCase().replace(/[^a-z]/g, "") === key);
-      if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather }).frac / FOE_HP, move: direct.name, asMax: false };
+      if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather }).frac * extra(direct) / FOE_HP, move: direct.name, asMax: false };
       if (!/^(g-?)?max/.test(moveText.trim().toLowerCase())) return null;
-      const outs = this.damaging(att).filter((mv) => maxMoveFor(att, mv).name.toLowerCase().replace(/[^a-z]/g, "") === key).map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather }).frac / FOE_HP }));
+      const outs = this.damaging(att).filter((mv) => maxMoveFor(att, mv).name.toLowerCase().replace(/[^a-z]/g, "") === key).map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather }).frac * extra(mv) / FOE_HP }));
       if (!outs.length || outs.some((x) => Math.abs(x.frac - outs[0].frac) > 5e-3)) return null;
       return { frac: outs[0].frac, move: outs[0].mv.name, asMax: true };
     }

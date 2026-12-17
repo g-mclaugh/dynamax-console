@@ -616,7 +616,7 @@ class Run:
             self.foe_hps, self.foe_hp = [], None
             self.turn_hp = {}
             self.close_hit()
-            self.used, self.fight_mods = [], dict(foe_def=False, atk=set(), burned=set())
+            self.used, self.fight_mods = [], self.new_mods()
             self.results[str(self.fight_no)] = dict(state='fighting')
             self.swap = None
             self.twice = False
@@ -1266,20 +1266,10 @@ class Run:
         if not self.fight_no:
             return
         m0 = msg.strip()
-        mods = self.__dict__.setdefault('fight_mods', dict(foe_def=False, atk=set(), burned=set()))
-        if re.search(r'stat changes|shockwave|nullif', m0, re.I):
-            mods['foe_def'], mods['atk'] = False, set()     # the foe's shockwave wipes everyone's stat changes
-        sm = re.match(r"(?:([A-Za-z0-9_\-]{2,12})'s .+?|(?:The opposing )?.+?)'s (Attack|Defense|Sp\. ?Atk|Sp\. ?Def)\b.*?(rose|fell|fel)", m0, re.I)
-        if sm:
-            if sm.group(1) and sm.group(2).lower().replace(' ', '') in ('attack', 'sp.atk'):
-                mods['atk'].add(sm.group(1).lower())
-            elif not sm.group(1) and sm.group(2).lower().replace(' ', '') in ('defense', 'sp.def'):
-                mods['foe_def'] = True
-        bm = re.match(r"([A-Za-z0-9_\-]{2,12})'s .+? was burned", m0, re.I)
-        if bm:
-            mods['burned'].add(bm.group(1).lower())
-        if re.search(r'is ready to help', m0, re.I):
-            self.helped_turn = self.turn
+        mods = self.__dict__.get('fight_mods')
+        if not isinstance(mods, dict) or 'stages' not in mods:
+            mods = self.fight_mods = self.new_mods()
+        self.track_mods(m0, mods)
         p = self.dmg_pend
         if p:
             if re.search(r'critical hit', m0, re.I):
@@ -1301,8 +1291,71 @@ class Run:
         if mon and self.foe and self.foe_hp is not None:
             self.dmg_pend = dict(t=round(time.time(), 1), fight=self.fight_no, turn=self.turn, who=who, me=bool(self.my_name and who.lower() == self.my_name.lower()),
                                  mon=mon, mon_text=mon_text, move=move, foe=self.foe, hp0=round(self.foe_hp, 3), weather=getattr(self, 'weather', None),
-                                 terrain=getattr(self, 'terrain', None), foe_def=mods['foe_def'], atk_mod=who.lower() in mods['atk'], burned=who.lower() in mods['burned'],
-                                 helped=getattr(self, 'helped_turn', None) == self.turn, crit=False, miss=False)
+                                 terrain=getattr(self, 'terrain', None), crit=False, miss=False,
+                                 # what changes the damage, all read off the battle log: the page's calc applies them (damageCheck)
+                                 atk_st={k: v for k, v in mods['stages'].get(who.lower(), {}).items() if k in ('atk', 'spa') and v},
+                                 foe_st={k: v for k, v in mods['stages'].get('foe', {}).items() if k in ('def', 'spd') and v},
+                                 burned=who.lower() in mods['burned'],
+                                 helped=self.turn in mods['helped'].get(who.lower(), []), help_unsure=self.turn in mods['helped'].get('?', []),
+                                 screens=[k for k, t in mods['screens'].items() if self.turn - t < 5])
+
+    @staticmethod
+    def new_mods():
+        """What this fight's battle log says changes damage: stat stages per player ('foe' for the foe), burns, Helping Hand
+        (player -> turns it boosted them), and the foe's own screens (kind -> turn put up)."""
+        return dict(stages={}, burned=set(), helped={}, screens={}, seen=[])
+
+    STAT_KEY = {'attack': 'atk', 'defense': 'def', 'sp.atk': 'spa', 'spatk': 'spa', 'sp.def': 'spd', 'spdef': 'spd', 'speed': 'spe'}
+
+    def track_mods(self, m0, mods):
+        # one line can be read twice (it types itself out, and comes back after other reads): count each line once per turn
+        key = (m0, self.turn)
+        if key in mods['seen']:
+            return
+        if re.search(r'stat changes|shockwave|nullif', m0, re.I):
+            mods['stages'] = {}      # the foe's shockwave wipes everyone's stat changes
+            mods['seen'].append(key)
+            return
+        sm = re.match(r"^(?:([A-Za-z0-9_\-]{2,12})'s .+?|(?:The opposing )?(.+?))'s (Attack|Defense|Sp\. ?Atk|Sp\. ?Def|Speed)"
+                      r"(?: (harshly|severely))? (rose|fel{1,2})(?: (sharply|drastically))?!", m0, re.I)
+        bd = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? cut its own HP and maximi[sz]ed its Attack", m0, re.I)
+        if sm or bd:
+            mods['seen'].append(key)
+            who = (bd.group(1) if bd else sm.group(1) or 'foe').lower()
+            if bd:
+                stat, n = 'atk', 12
+            else:
+                stat = self.STAT_KEY.get(sm.group(3).lower().replace(' ', ''), None)
+                adv = (sm.group(4) or sm.group(6) or '').lower()
+                n = (3 if adv in ('drastically', 'severely') else 2 if adv in ('sharply', 'harshly') else 1) * (1 if sm.group(5).lower() == "rose" else -1)
+            if stat:
+                st = mods['stages'].setdefault(who, {})
+                st[stat] = max(-6, min(6, st.get(stat, 0) + n))
+            return
+        bm = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? was burned", m0, re.I)
+        if bm:
+            mods['burned'].add(bm.group(1).lower())
+        # a faint ends it all for that player (the Pokemon comes back at full HP, no status, no stat changes); a cure ends the burn
+        fm = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? (fainted|was cured|.*cured its burn)", m0, re.I)
+        if fm:
+            mods['burned'].discard(fm.group(1).lower())
+            if fm.group(2).lower() == 'fainted':
+                mods['stages'].pop(fm.group(1).lower(), None)
+        # "Sophie's Bellossom is ready to help Dedenne!": the game names the Pokemon helped, so find whose it is
+        hm = re.search(r"ready to help (?:([A-Za-z0-9_\-]{2,12})'s )?(.+?)!?$", m0, re.I)
+        if hm:
+            mods['seen'].append(key)
+            who = hm.group(1)
+            if not who:
+                sp = re.sub(r'[^a-z]', '', hm.group(2).lower())
+                mine = {k: v for k, v in (self.pick.get('picks') or {}).items()}
+                if self.my_name and self.me:
+                    mine[self.my_name] = self.me
+                who = next((k for k, v in mine.items() if re.sub(r'[^a-z]', '', (NAME_OF.get(v) or '').lower()) == sp), None)
+            mods['helped'].setdefault((who or '?').lower(), []).append(self.turn)
+        sc = re.match(r"^(Reflect|Light Screen|Aurora Veil) made the opposing", m0, re.I)
+        if sc:
+            mods['screens'][{'reflect': 'reflect', 'light screen': 'light', 'aurora veil': 'veil'}[sc.group(1).lower()]] = self.turn
 
     def close_hit(self):
         """The hit being measured is over (the next move, a faint, the catch): what the foe's HP bar lost is its damage."""
@@ -1928,7 +1981,8 @@ class Reader2:
         if key == 'msg2':
             t = o.rec_tight(img, MSG_LINES)
             line = ' '.join(x for x in t if x).strip()
-            if len(re.findall(r'[A-Za-z]{2,}', line)) < 3 or not re.search(r"[A-Za-z]'s |used |fell|rose|[!.]$", line):
+            # short lines are mostly noise, but "A critical hit!" is short and the damage log needs it
+            if (len(re.findall(r'[A-Za-z]{2,}', line)) < 3 and not re.search(r'critical hit', line, re.I)) or not re.search(r"[A-Za-z]'s |used |fell|rose|[!.]$", line):
                 return False
             with RUN.lock:
                 return RUN.got_msg(t)

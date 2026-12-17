@@ -90,6 +90,8 @@ export function noEffectNow(n: string, c: { used?: UsedMove[] | null; turn: numb
   if (TERRAIN_OF[n] && c.terrain === TERRAIN_OF[n]) return 'fails: that terrain is already up';
   return null;
 }
+/** What the battle log said about one hit, for the damage log's prediction: stat stages, a crit, a burn, Helping Hand, the foe's screens. */
+export interface HitConditions { weather?: string | null; atkStages?: Stages | null; foeStages?: Stages | null; crit?: boolean; burned?: boolean; helped?: boolean; screens?: string[] }
 /** Measured-vs-projected damage factors (from the console's damage log): normal attacks and Max Moves. 1 = the calc is right. */
 export interface DamageCal { normal?: number; max?: number }
 export const RECHARGE = new Set(['Hyper Beam', 'Giga Impact']);
@@ -154,16 +156,26 @@ export class Advisor {
    * What the calc expects one landed hit to take off the foe's HP bar (0 to 1), for the damage log: `moveText` is the move as the
    * battle text names it ("Crunch", "Max Darkness"). A Max Move is matched to the move it came from; null when that is ambiguous.
    */
-  predictHit(attId: string, moveText: string, foeId: string, o: { weather?: string | null } = {}): { frac: number; move: string; asMax: boolean } | null {
-    const a0 = this.mon(attId), foe = this.mon(foeId);
-    if (!a0 || !foe) return null;
-    const att = this.tf(a0, foe);
+  predictHit(attId: string, moveText: string, foeId: string, o: HitConditions = {}): { frac: number; move: string; asMax: boolean } | null {
+    const a0 = this.mon(attId), f0 = this.mon(foeId);
+    if (!a0 || !f0) return null;
+    // a critical hit ignores the attacker's drops and the defender's boosts (and the defender's screens)
+    const keep = (st: Stages | null | undefined, sign: number) => (st ? Object.fromEntries(Object.entries(st).filter(([, v]) => !o.crit || (v ?? 0) * sign > 0)) as Stages : null);
+    const att = withStages(this.tf(a0, f0), keep(o.atkStages, 1)), foe = withStages(f0, keep(o.foeStages, -1));
+    const extra = (mv: Move) => {
+      let k = o.crit ? 1.5 : 1;
+      if (o.burned && mv.cat === 'physical' && att.ability !== 'Guts') k *= 0.5;
+      if (o.helped) k *= 1.5;
+      const scr = o.screens ?? [];
+      if (!o.crit && (scr.includes('veil') || (mv.cat === 'physical' ? scr.includes('reflect') : scr.includes('light')))) k *= 2732 / 4096;   // screens with several foes
+      return k;
+    };
     const key = moveText.toLowerCase().replace(/[^a-z]/g, '');
     const direct = att.moves.map(this.move).find((mv) => mv && mv.cat !== 'status' && mv.name.toLowerCase().replace(/[^a-z]/g, '') === key);
-    if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather }).frac / FOE_HP, move: direct.name, asMax: false };
+    if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather }).frac * extra(direct) / FOE_HP, move: direct.name, asMax: false };
     if (!/^(g-?)?max/.test(moveText.trim().toLowerCase())) return null;
     const outs = this.damaging(att).filter((mv) => maxMoveFor(att, mv).name.toLowerCase().replace(/[^a-z]/g, '') === key)
-      .map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather }).frac / FOE_HP }));
+      .map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather }).frac * extra(mv) / FOE_HP }));
     if (!outs.length || outs.some((x) => Math.abs(x.frac - outs[0].frac) > 0.005)) return null;
     return { frac: outs[0].frac, move: outs[0].mv.name, asMax: true };
   }
