@@ -623,7 +623,20 @@ def place(res, evs):
             return y <= c['y'] + 5
         ci = next((i for i, c in enumerate(cross) if past(c)), None)
         if ci is not None:
-            for tid in sorted({tid for _, tid in hits}):
+            tids = sorted({tid for _, tid in hits})
+            if len(tids) > 1 and 'centers' in res:
+                # past the crossroads the lines out run side by side for a stretch, so the floor's pixels can sit within reach of two
+                # of them (run_134755: one backpacker on 3D's line showed on 3C's too). A sprite stands on one line: the one whose
+                # straight line from the crossroads to its fight passes nearest.
+                c = cross[ci]
+
+                def outd(tid):
+                    tx, ty = res['centers'][tuple(tid)]
+                    ax, ay, bx, by = c['x'], c['y'], tx / 1.5, ty / 1.5
+                    t = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / max(1e-6, (bx - ax) ** 2 + (by - ay) ** 2)))
+                    return np.hypot(x - (ax + t * (bx - ax)), y - (ay + t * (by - ay)))
+                tids = [min(tids, key=outd)]
+            for tid in tids:
                 ks = sorted({sid[1] for sid, t in hits if t == tid})
                 e = dict(kind=kind, f=hits[0][0][0], k=ks[0], j=tid[1], cross=ci, ks=ks)
                 if e not in out:

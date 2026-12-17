@@ -616,6 +616,7 @@ class Run:
                     self.boss_unknown = False
                     self.ctl['boss_unknown'] = False
             self.next_foe = self.foe_status = None
+            self.foe_miss = 0
             self.terrain = self.weather = None
             self.foe_hps, self.foe_hp = [], None
             self.turn_hp = {}
@@ -890,8 +891,19 @@ class Run:
         st = re.search(r'(BURN|PARALY|POISON|SLEEP|ASLEEP|FROZEN)', txt.upper())
         status = {'BURN': 'brn', 'PARALY': 'par', 'POISON': 'psn', 'SLEEP': 'slp', 'ASLEEP': 'slp', 'FROZEN': 'frz'}[st.group(1)] if st else None
         sch = False
-        if not self.fresh and status != self.foe_status:
-            self.foe_status, sch = status, True
+        if not self.fresh:
+            # the label by the foe's name. One read without it (an animation passing over it) does not clear the status: run of Dec 17
+            # showed Nidoking's burn late, as a missed read cleared it and nothing read the spot again until it changed. Two in a row do
+            # (it was cured), and the battle text sets and clears it at once (track_mods).
+            miss = getattr(self, 'foe_miss', 0)
+            if status:
+                self.foe_miss = 0
+                if status != self.foe_status:
+                    self.foe_status, sch = status, True
+            elif self.foe_status:
+                self.foe_miss = miss + 1
+                if self.foe_miss >= 2:
+                    self.foe_status, self.foe_miss, sch = None, 0, True
         txt = re.sub(r'(?i)\W*(burned|paralyzed|poisoned|badly poisoned|asleep|frozen)\b.*$', '', txt).strip()
         if bridge.type_of(txt) or len(txt) < 3:
             return sch
@@ -1307,7 +1319,8 @@ class Run:
     def new_mods():
         """What this fight's battle log says changes damage: stat stages per player ('foe' for the foe), burns, Helping Hand
         (player -> turns it boosted them), and the foe's own screens (kind -> turn put up)."""
-        return dict(stages={}, burned=set(), para=set(), helped={}, screens={}, seen=[], nullified=False, abil_back=set(), item_gone=set())
+        return dict(stages={}, burned=set(), para=set(), helped={}, screens={}, seen=[], nullified=False, abil_back=set(), item_gone=set(),
+                    status={}, confused=set())
 
     STAT_KEY = {'attack': 'atk', 'defense': 'def', 'sp.atk': 'spa', 'spatk': 'spa', 'sp.def': 'spd', 'spdef': 'spd', 'speed': 'spe'}
 
@@ -1338,9 +1351,33 @@ class Run:
                 st = mods['stages'].setdefault(who, {})
                 st[stat] = max(-6, min(6, st.get(stat, 0) + n))
             return
-        bm = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? was burned", m0, re.I)
-        if bm:
-            mods['burned'].add(bm.group(1).lower())
+        # a status from the battle text, the foe's too (its label is read as well, but this comes first): "Nidoking was burned!",
+        # "Ridley's Slowbro fell asleep!". A player's line starts "<name>'s <Pokemon>"; the foe's has no owner.
+        sm2 = re.match(r"^(?:The opposing )?(.+?) (was burned|(?:is|was) paralyzed|was badly poisoned|was poisoned|fell asleep|is fast asleep|slept and became healthy"
+                       r"|(?:was|is) frozen solid|woke up|thawed out|was cured|cured its|.*status returned to normal|.*burn was healed|became confused|is confused"
+                       r"|snapped out of (?:its|her|his) confusion)", m0, re.I)
+        if sm2:
+            head, what = sm2.group(1), sm2.group(2).lower()
+            # whose: a player's name before "'s" (the lobby's names); else the foe ("Uxie's burn was healed!" is the foe's)
+            pm_ = re.match(r"^([A-Za-z0-9_\-]{2,12})'s\b", head)
+            names = {n.lower() for n in (self.pick.get('players') or [])} | ({self.my_name.lower()} if self.my_name else set())
+            who = pm_.group(1).lower() if pm_ and (pm_.group(1).lower() in names or (not names and ' ' in head)) else 'foe'
+            stt = mods.setdefault('status', {})
+            conf = mods.setdefault('confused', set())
+            new = ('brn' if 'burned' in what else 'par' if 'paralyzed' in what else 'tox' if 'badly' in what else 'psn' if 'poisoned' in what
+                   else 'slp' if re.search(r'asleep|slept', what) else 'frz' if 'frozen' in what else None)
+            if 'confus' in what:
+                (conf.discard if 'snapped' in what else conf.add)(who)
+            elif new:
+                stt[who] = new
+            else:
+                stt.pop(who, None)        # woke up, thawed out, cured
+            if who == 'foe':
+                if 'confus' not in what:
+                    self.foe_status, self.foe_miss = ({'tox': 'psn'}.get(new, new) if new else None), 0
+            else:
+                (mods['burned'].add if stt.get(who) == 'brn' else mods['burned'].discard)(who)
+                (mods.setdefault('para', set()).add if stt.get(who) == 'par' else mods.setdefault('para', set()).discard)(who)
         # a faint ends it all for that player (the Pokemon comes back at full HP, no status, no stat changes); a cure ends the burn
         pm = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? is paralyzed", m0, re.I)
         if pm:
@@ -1348,6 +1385,9 @@ class Run:
         fm = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? (fainted|was cured|.*cured its burn)", m0, re.I)
         if fm:
             mods['burned'].discard(fm.group(1).lower())
+            mods.setdefault('status', {}).pop(fm.group(1).lower(), None)
+            if fm.group(2).lower() == 'fainted':
+                mods.setdefault('confused', set()).discard(fm.group(1).lower())
             mods.setdefault('para', set()).discard(fm.group(1).lower())
             if fm.group(2).lower() == 'fainted':
                 mods['stages'].pop(fm.group(1).lower(), None)
@@ -1382,7 +1422,8 @@ class Run:
                     burned=sorted(m['burned']), para=sorted(m.get('para', ())),
                     helped=sorted(k for k, t in m['helped'].items() if self.turn in t and k != '?'),
                     screens={k: 5 - (self.turn - t) for k, t in m['screens'].items() if self.turn - t < 5},
-                    nullified=bool(m.get('nullified')), abil_back=sorted(m.get('abil_back', ())), item_gone=sorted(m.get('item_gone', ())))
+                    nullified=bool(m.get('nullified')), abil_back=sorted(m.get('abil_back', ())), item_gone=sorted(m.get('item_gone', ())),
+                    status={k: v for k, v in m.get('status', {}).items() if k != 'foe'}, confused=sorted(m.get('confused', ())))
 
     def close_hit(self):
         """The hit being measured is over (the next move, a faint, the catch): what the foe's HP bar lost is its damage."""

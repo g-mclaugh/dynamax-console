@@ -359,6 +359,8 @@ const CHIP_HELP = {
   poisoned: 'Poisoned: loses 1/8 of its HP each turn.',
   asleep: 'Asleep: can’t move until it wakes up, 1 to 3 turns.',
   frozen: 'Frozen: can’t move; a 1 in 5 chance to thaw each turn, and a Fire move thaws it.',
+  'badly poisoned': 'Badly poisoned: loses 1/16 of its HP, then 2/16, 3/16… more each turn.',
+  confused: 'Confused: for 2 to 5 turns, a 1 in 3 chance each turn to hit itself instead of using its move. No mark on screen: read from the battle text.',
   'Helping Hand': 'Helping Hand: its move this turn does 1.5× damage.',
   Reflect: 'Reflect: physical moves do about two-thirds damage to that side (with several Pokémon on the field). A critical hit ignores it.',
   'Light Screen': 'Light Screen: special moves do about two-thirds damage to that side (with several Pokémon on the field). A critical hit ignores it.',
@@ -404,10 +406,14 @@ function fightState(s, ctl, data) {
   const st = Object.fromEntries(Object.entries(m.stages || {}).map(([k, v]) => [nk(k), v]));
   const burned = (m.burned || []).map(nk), para = (m.para || []).map(nk);
   const helped = (m.helped || []).map(nk);
+  const status = Object.fromEntries(Object.entries(m.status || {}).map(([k, v]) => [nk(k), v])), confused = (m.confused || []).map(nk);
+  const STATUS_WORD = { psn: 'poisoned', tox: 'badly poisoned', slp: 'asleep', frz: 'frozen' };
   const chips = (key) => {
     const out = Object.entries(st[key] || {}).filter(([, v]) => v).map(([k, v]) => ({ t: `${v > 0 ? '+' : ''}${v} ${STAGE_NAME[k] || k}`, good: v > 0 }));
     if (burned.includes(key)) out.push({ t: 'burned', good: false });
     if (para.includes(key)) out.push({ t: 'paralyzed', good: false });
+    if (STATUS_WORD[status[key]]) out.push({ t: STATUS_WORD[status[key]], good: false });
+    if (confused.includes(key)) out.push({ t: 'confused', good: key === 'foe' });
     if (helped.includes(key)) out.push({ t: 'Helping Hand', good: true });
     return out;
   };
