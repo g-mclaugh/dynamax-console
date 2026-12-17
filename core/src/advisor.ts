@@ -791,11 +791,12 @@ export class Advisor {
         const best = g[0];
         for (const r of g.slice(1)) {
           if (same(best, r)) r.score = Math.min(r.score, best.score * 0.995);    // equal Max Moves: the PP decides
+          // short: the row already reads "Max Overgrowth (Energy Ball)", so the reason names only the other move
           const why = r.cat === 'status' || same(best, r)
-            ? (spare(best) > spare(r) ? `same ${name} as ${best.move}, which has more PP to spare (${spare(best)} vs ${spare(r)})` : `same ${name} as ${best.move}: either works, same PP`)
+            ? (spare(best) > spare(r) ? `${best.move}'s has more PP to spare (${spare(best)} vs ${spare(r)})` : `same as ${best.move}'s: either works`)
             : (best.dmg ?? 0) > (r.dmg ?? 0) * 1.02
-              ? `same ${name} as ${best.move}: its base move is stronger (${best.power} vs ${r.power} power), so its ${name} hits harder`
-              : `same ${name} as ${best.move}, which scores higher (${r.tags.find((t) => t.startsWith('save PP')) ?? 'its PP matters less'})`;
+              ? `${best.move}'s is stronger (${best.power} vs ${r.power} power)`
+              : `${best.move}'s is better (${r.tags.find((t) => t.startsWith('save PP')) ?? 'its PP matters less'})`;
           r.tags.unshift(why);
         }
         best.tags.push(`${name} from ${best.move} rather than ${g.slice(1).map((r) => r.move).join(', ')}`);
