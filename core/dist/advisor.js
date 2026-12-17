@@ -121,12 +121,34 @@ var DMX = (() => {
   var HALVED = { "Thick Fat": ["fire", "ice"], "Heatproof": ["fire"] };
   var ABILITY_HOLD = 0.65;
   var SLEEP_IMMUNE = /* @__PURE__ */ new Set(["Insomnia", "Vital Spirit", "Sweet Veil", "Comatose"]);
+  var grounded = (m) => !m.types.includes("flying") && m.ability !== "Levitate" && !m.noGround;
+  var TERRAIN_TYPE = { electric: "electric", grassy: "grass", psychic: "psychic", misty: "fairy" };
+  var TERRAIN_NAME = { electric: "Electric Terrain", grassy: "Grassy Terrain", psychic: "Psychic Terrain", misty: "Misty Terrain" };
+  var prioNow = (mv, att, terrain) => (mv.prio ?? 0) + (mv.name === "Grassy Glide" && terrain === "grassy" && grounded(att) ? 1 : 0);
+  var prioBlocked = (mv, att, def, terrain) => terrain === "psychic" && prioNow(mv, att, terrain) > 0 && grounded(def);
   function hit(d, att, mv, def, o = {}) {
     const note = [];
     if (mv.cat === "status") return { frac: 0, mult: 1, stab: false, immune: null, note };
     let type = mv.type;
     if (att.ability === "Refrigerate" && type === "normal") type = "ice";
-    let bp = mv.power;
+    const ter = o.terrain || null, attG = grounded(att), defG = grounded(def);
+    let terBp = 1;
+    if (ter && !o.asMax) {
+      if (mv.name === "Terrain Pulse" && attG && TERRAIN_TYPE[ter]) {
+        type = TERRAIN_TYPE[ter];
+        terBp = 2;
+        note.push(`${TERRAIN_NAME[ter]}: Terrain Pulse turns ${type}, 2\xD7`);
+      }
+      if (mv.name === "Rising Voltage" && ter === "electric" && defG) {
+        terBp = 2;
+        note.push("Electric Terrain: Rising Voltage 2\xD7");
+      }
+      if (mv.name === "Expanding Force" && ter === "psychic" && attG) {
+        terBp = 1.5;
+        note.push("Psychic Terrain: Expanding Force 1.5\xD7");
+      }
+    }
+    let bp = mv.power * terBp;
     if (!bp) bp = o.asMax ? 70 : 0;
     if (!bp) bp = 60;
     const maxed = o.asMax ? maxPower(bp, type) : 0;
@@ -174,6 +196,20 @@ var DMX = (() => {
       } else if (type === "fire") {
         mod *= 0.5;
         note.push("rain: fire \xBD");
+      }
+    }
+    if (ter) {
+      if (ter !== "misty" && TERRAIN_TYPE[ter] === type && attG) {
+        mod *= 1.3;
+        note.push(`${TERRAIN_NAME[ter]}: ${type} 1.3\xD7`);
+      }
+      if (ter === "misty" && type === "dragon" && defG) {
+        mod *= 0.5;
+        note.push("Misty Terrain: dragon \xBD");
+      }
+      if (ter === "grassy" && !o.asMax && ["Earthquake", "Bulldoze", "Magnitude"].includes(mv.name) && defG) {
+        mod *= 0.5;
+        note.push(`Grassy Terrain: ${mv.name} \xBD`);
       }
     }
     if (att.outMult && !o.asMax) mod *= att.outMult;
@@ -372,10 +408,11 @@ var DMX = (() => {
     // ---------------------------------------------------------------- single moves
     /** How much a damaging move is worth in a normal turn, as a fraction of the foe's HP (accuracy and drawbacks included). */
     attackValue(me, mv, foe, asMax = false, now) {
-      const h = hit(this.d, me, mv, foe, { asMax, weather: now?.weather });
+      const h = hit(this.d, me, mv, foe, { asMax, weather: now?.weather, terrain: now?.terrain });
       let v = h.frac * (asMax ? 1 : Math.min(1, (mv.acc ?? 100) / 100 * (me.accMult ?? 1)));
       if (!asMax && TWO_TURN.has(mv.name) && !(now?.weather === "sun" && SUN_ONE_TURN.has(mv.name))) v *= SEMI_INVULNERABLE.has(mv.name) ? 0.65 : 0.55;
       if (!asMax && failsNow(mv.name, { turn: 2, ...now, myTypes: me.types, foeTypes: foe.types })) v = 0;
+      if (!asMax && prioBlocked(mv, me, foe, now?.terrain)) v = 0;
       if (!asMax && mv.name === "Sucker Punch") v *= 0.8;
       let doubled = false;
       if (!asMax && ["Payback", "Revenge", "Avalanche"].includes(mv.name) && !(now?.beforeFoe ?? statsAt(me)[5] >= statsAt(foe)[5])) {
@@ -409,9 +446,9 @@ var DMX = (() => {
       };
       const key = moveText.toLowerCase().replace(/[^a-z]/g, "");
       const direct = att.moves.map(this.move).find((mv) => mv && mv.cat !== "status" && mv.name.toLowerCase().replace(/[^a-z]/g, "") === key);
-      if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather }).frac * extra(direct) / FOE_HP, move: direct.name, asMax: false };
+      if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather, terrain: o.terrain }).frac * extra(direct) / FOE_HP, move: direct.name, asMax: false };
       if (!/^(g-?)?max/.test(moveText.trim().toLowerCase())) return null;
-      const outs = this.damaging(att).filter((mv) => maxMoveFor(att, mv).name.toLowerCase().replace(/[^a-z]/g, "") === key).map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather }).frac * extra(mv) / FOE_HP }));
+      const outs = this.damaging(att).filter((mv) => maxMoveFor(att, mv).name.toLowerCase().replace(/[^a-z]/g, "") === key).map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather, terrain: o.terrain }).frac * extra(mv) / FOE_HP }));
       if (!outs.length || outs.some((x) => Math.abs(x.frac - outs[0].frac) > 5e-3)) return null;
       return { frac: outs[0].frac, move: outs[0].mv.name, asMax: true };
     }
@@ -926,7 +963,7 @@ var DMX = (() => {
       const pp = this.ppOf(i.me, i.pp);
       const ppMax = basePP(i.me, this.d.moves);
       const calN = Math.min(1.6, Math.max(0.6, i.cal?.normal ?? 1)), calM = Math.min(1.6, Math.max(0.6, i.cal?.max ?? 1));
-      const myBest = Math.max(0.02, ...this.damaging(me).map((mv) => this.attackValue(me, mv, foe).v * calN));
+      const myBest = Math.max(0.02, ...this.damaging(me).map((mv) => this.attackValue(me, mv, foe, false, { weather: i.weather, terrain: i.terrain }).v * calN));
       const turnsLeft = Math.max(1, Math.min(10, Math.ceil((i.foeHp ?? 1) / (myBest * 1.4))));
       const remaining = Math.max(1, TURN_LIMIT + 1 - Math.max(1, i.turn));
       const needTurns = i.paceTurns != null ? i.paceTurns : i.foeHp != null ? turnsLeft : null;
@@ -940,7 +977,7 @@ var DMX = (() => {
       const mySt = (cat) => i.status === "par" ? 0.75 : i.status === "brn" && cat === "physical" ? 0.5 : 1;
       const attacks = this.damaging(me).map((mv) => {
         const n0 = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather, beforeFoe: i.beforeFoe });
-        const mx0 = this.attackValue(me, mv, foe, true, { weather: i.weather });
+        const mx0 = this.attackValue(me, mv, foe, true, { weather: i.weather, terrain: i.terrain });
         const n = { ...n0, v: n0.v * calN }, mx = { ...mx0, v: mx0.v * calM };
         const gone = !maxed && noEffectNow(mv.name, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain });
         if (gone) n.v = 0;
@@ -951,7 +988,7 @@ var DMX = (() => {
       const bestM = Math.max(1e-4, ...usable.map((a) => a.mx.v));
       const foeSt = (cat) => i.foeStatus === "brn" && cat === "physical" ? 0.5 : i.foeStatus === "par" ? 0.75 : i.foeStatus === "slp" || i.foeStatus === "frz" ? 0.3 : 1;
       const threats = this.damaging(i.foe).map((mv) => {
-        const h = hit(this.d, foe, mv, me, { asMax: true, defHpMult: maxed ? DYNAMAX_HP : 1, weather: i.weather });
+        const h = hit(this.d, foe, mv, me, { asMax: true, defHpMult: maxed ? DYNAMAX_HP : 1, weather: i.weather, terrain: i.terrain });
         const f = h.frac * foeSt(mv.cat);
         return { move: mv.name, type: mv.type, spread: isSpread(mv), mult: h.mult, ofCurrent: f / hpNow, ko: f >= hpNow, immune: h.immune, note: h.note };
       }).sort((a, b) => b.ofCurrent - a.ofCurrent);
@@ -1006,7 +1043,7 @@ var DMX = (() => {
             tags.unshift(`recoil (~${pct}% of your HP) could knock you out`);
           } else tags.push(`you lose ~${pct}% HP`);
         }
-        const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types }) || noEffectNow(n, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain });
+        const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types }) || noEffectNow(n, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain }) || (!maxed && prioBlocked(mv, me, foe, i.terrain) ? "fails: Psychic Terrain blocks priority moves" : null);
         if (fail) {
           score = 0;
           tags.unshift(fail);
@@ -1014,7 +1051,8 @@ var DMX = (() => {
         if (mv.target === "all-other-pokemon") tags.push("also hits your allies");
         else if (isSpread(mv)) tags.push("hits all foes");
         if (!maxed && i.weather && src.h.note.some((t) => /^(sun|rain):/.test(t))) tags.push(src.h.note.find((t) => /^(sun|rain):/.test(t)));
-        if (!maxed && (mv.prio ?? 0) > 0 && score > 0) {
+        for (const t of src.h.note) if (/Terrain:/.test(t)) tags.push(t);
+        if (!maxed && prioNow(mv, me, i.terrain) > 0 && score > 0) {
           const myDmg = src.v / FOE_HP;
           if (i.foeHp != null && i.foeHp <= myDmg * 1.1) {
             score = Math.max(score * 1.3, bestN * 1.05);

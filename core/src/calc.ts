@@ -117,12 +117,29 @@ export interface Hit { frac: number; mult: number; stab: boolean; immune: string
  * Expected damage of one use of `mv` from `att` onto `def`, as a fraction of `def`'s own (undynamaxed) HP stat.
  * `asMax` turns it into the Max Move; `defHpMult` lets a Dynamaxed defender have more HP.
  */
-export function hit(d: DexData, att: Mon, mv: Move, def: Mon, o: { asMax?: boolean; defHpMult?: number; weather?: string | null } = {}): Hit {
+/** On the ground, so terrain touches it: not Flying-type, no Levitate, no Air Balloon. */
+export const grounded = (m: Mon) => !m.types.includes('flying') && m.ability !== 'Levitate' && !m.noGround;
+const TERRAIN_TYPE: Record<string, TypeName> = { electric: 'electric', grassy: 'grass', psychic: 'psychic', misty: 'fairy' };
+const TERRAIN_NAME: Record<string, string> = { electric: 'Electric Terrain', grassy: 'Grassy Terrain', psychic: 'Psychic Terrain', misty: 'Misty Terrain' };
+/** A move's priority now: Grassy Glide gains +1 on Grassy Terrain. */
+export const prioNow = (mv: Move, att: Mon, terrain?: string | null) => (mv.prio ?? 0) + (mv.name === 'Grassy Glide' && terrain === 'grassy' && grounded(att) ? 1 : 0);
+/** Psychic Terrain shields a grounded target from priority moves. */
+export const prioBlocked = (mv: Move, att: Mon, def: Mon, terrain?: string | null) => terrain === 'psychic' && prioNow(mv, att, terrain) > 0 && grounded(def);
+
+export function hit(d: DexData, att: Mon, mv: Move, def: Mon, o: { asMax?: boolean; defHpMult?: number; weather?: string | null; terrain?: string | null } = {}): Hit {
   const note: string[] = [];
   if (mv.cat === 'status') return { frac: 0, mult: 1, stab: false, immune: null, note };
   let type = mv.type;
   if (att.ability === 'Refrigerate' && type === 'normal') type = 'ice';
-  let bp = mv.power;
+  const ter = o.terrain || null, attG = grounded(att), defG = grounded(def);
+  // moves that change with the terrain (not as Max Moves: those take the base move's type and power)
+  let terBp = 1;
+  if (ter && !o.asMax) {
+    if (mv.name === 'Terrain Pulse' && attG && TERRAIN_TYPE[ter]) { type = TERRAIN_TYPE[ter]; terBp = 2; note.push(`${TERRAIN_NAME[ter]}: Terrain Pulse turns ${type}, 2×`); }
+    if (mv.name === 'Rising Voltage' && ter === 'electric' && defG) { terBp = 2; note.push('Electric Terrain: Rising Voltage 2×'); }
+    if (mv.name === 'Expanding Force' && ter === 'psychic' && attG) { terBp = 1.5; note.push('Psychic Terrain: Expanding Force 1.5×'); }
+  }
+  let bp = mv.power * terBp;
   if (!bp) bp = o.asMax ? 70 : 0; // Counter, Flail, Electro Ball, Gyro Ball: no fixed power, treated as a modest move when unknown
   if (!bp) bp = 60;
   const maxed = o.asMax ? maxPower(bp, type) : 0;
@@ -149,6 +166,13 @@ export function hit(d: DexData, att: Mon, mv: Move, def: Mon, o: { asMax?: boole
   // weather: sun 1.5x fire and 0.5x water, rain the other way round (Max Moves too)
   if (o.weather === 'sun') { if (type === 'fire') { mod *= 1.5; note.push('sun: fire 1.5×'); } else if (type === 'water') { mod *= 0.5; note.push('sun: water ½'); } }
   if (o.weather === 'rain') { if (type === 'water') { mod *= 1.5; note.push('rain: water 1.5×'); } else if (type === 'fire') { mod *= 0.5; note.push('rain: fire ½'); } }
+  // terrain: Electric, Grassy and Psychic power up their type for a grounded attacker (Max Moves too); Misty halves Dragon moves on
+  // a grounded target, and Grassy halves Earthquake and Bulldoze on one
+  if (ter) {
+    if (ter !== 'misty' && TERRAIN_TYPE[ter] === type && attG) { mod *= 1.3; note.push(`${TERRAIN_NAME[ter]}: ${type} 1.3×`); }
+    if (ter === 'misty' && type === 'dragon' && defG) { mod *= 0.5; note.push('Misty Terrain: dragon ½'); }
+    if (ter === 'grassy' && !o.asMax && ['Earthquake', 'Bulldoze', 'Magnitude'].includes(mv.name) && defG) { mod *= 0.5; note.push(`Grassy Terrain: ${mv.name} ½`); }
+  }
   // held items
   if (att.outMult && !o.asMax) mod *= att.outMult;
   if (att.seMult && mult >= 2) mod *= att.seMult;

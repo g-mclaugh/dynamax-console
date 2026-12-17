@@ -423,12 +423,13 @@ function hitConds(o) {
   if (o.helped) c.push('Helping Hand');
   for (const k of o.screens || []) c.push('foe ' + ({ reflect: 'Reflect', light: 'Light Screen', veil: 'Aurora Veil' }[k] || k));
   if (o.weather) c.push(o.weather);
+  if (o.terrain) c.push(o.terrain + ' terrain');
   return c;
 }
 function damageCheck(obs, data) {
   const adv = getAdvisor(data), rows = [];
   for (const o of obs || []) {
-    const pr = adv.predictHit(o.mon, o.move, o.foe, { weather: o.weather, atkStages: o.atk_st, foeStages: o.foe_st, crit: !!o.crit, burned: !!o.burned, helped: !!o.helped, screens: o.screens });
+    const pr = adv.predictHit(o.mon, o.move, o.foe, { weather: o.weather, terrain: o.terrain, atkStages: o.atk_st, foeStages: o.foe_st, crit: !!o.crit, burned: !!o.burned, helped: !!o.helped, screens: o.screens });
     if (!pr || pr.frac <= 0) continue;
     const actual = Math.max(0, (o.hp0 || 0) - (o.hp1 || 0));
     // older log lines (before Dec 16) only flagged stat changes and Helping Hand, without the stages: those can't be predicted

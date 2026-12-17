@@ -1,4 +1,4 @@
-import { basePP, canSleep, displayName, hit, isSpread, maxMoveFor, maxPower, statsAt, typeMult, withStages, DYNAMAX_HP, FOE_HP, multLabel } from './calc';
+import { basePP, canSleep, displayName, hit, isSpread, maxMoveFor, maxPower, prioBlocked, prioNow, statsAt, typeMult, withStages, DYNAMAX_HP, FOE_HP, multLabel } from './calc';
 import { withItem, ITEM_BY_NAME, POOL_NAMES } from './items';
 import { HP_FRAC, LIVES, isFilled, type RouteEvent, type RouteOption, type RouteStage, type DexData, type HpState, type Member, type Mon, type Move, type NextInfo, type Stages, type Status, type TypeName } from './types';
 
@@ -91,7 +91,7 @@ export function noEffectNow(n: string, c: { used?: UsedMove[] | null; turn: numb
   return null;
 }
 /** What the battle log said about one hit, for the damage log's prediction: stat stages, a crit, a burn, Helping Hand, the foe's screens. */
-export interface HitConditions { weather?: string | null; atkStages?: Stages | null; foeStages?: Stages | null; crit?: boolean; burned?: boolean; helped?: boolean; screens?: string[] }
+export interface HitConditions { weather?: string | null; terrain?: string | null; atkStages?: Stages | null; foeStages?: Stages | null; crit?: boolean; burned?: boolean; helped?: boolean; screens?: string[] }
 /** Measured-vs-projected damage factors (from the console's damage log): normal attacks and Max Moves. 1 = the calc is right. */
 export interface DamageCal { normal?: number; max?: number }
 export const RECHARGE = new Set(['Hyper Beam', 'Giga Impact']);
@@ -132,10 +132,11 @@ export class Advisor {
   // ---------------------------------------------------------------- single moves
   /** How much a damaging move is worth in a normal turn, as a fraction of the foe's HP (accuracy and drawbacks included). */
   attackValue(me: Mon, mv: Move, foe: Mon, asMax = false, now?: { terrain?: string | null; foeStatus?: Status | null; turn?: number; weather?: string | null; beforeFoe?: boolean | null }) {
-    const h = hit(this.d, me, mv, foe, { asMax, weather: now?.weather });
+    const h = hit(this.d, me, mv, foe, { asMax, weather: now?.weather, terrain: now?.terrain });
     let v = h.frac * (asMax ? 1 : Math.min(1, ((mv.acc ?? 100) / 100) * (me.accMult ?? 1)));
     if (!asMax && TWO_TURN.has(mv.name) && !(now?.weather === 'sun' && SUN_ONE_TURN.has(mv.name))) v *= SEMI_INVULNERABLE.has(mv.name) ? 0.65 : 0.55;
     if (!asMax && failsNow(mv.name, { turn: 2, ...now, myTypes: me.types, foeTypes: foe.types })) v = 0;
+    if (!asMax && prioBlocked(mv, me, foe, now?.terrain)) v = 0;
     if (!asMax && mv.name === 'Sucker Punch') v *= 0.8;
     // Payback doubles when the foe has moved first, i.e. when you are slower; Revenge/Avalanche only if it hit you (it may target someone else)
     let doubled = false;
@@ -172,10 +173,10 @@ export class Advisor {
     };
     const key = moveText.toLowerCase().replace(/[^a-z]/g, '');
     const direct = att.moves.map(this.move).find((mv) => mv && mv.cat !== 'status' && mv.name.toLowerCase().replace(/[^a-z]/g, '') === key);
-    if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather }).frac * extra(direct) / FOE_HP, move: direct.name, asMax: false };
+    if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather, terrain: o.terrain }).frac * extra(direct) / FOE_HP, move: direct.name, asMax: false };
     if (!/^(g-?)?max/.test(moveText.trim().toLowerCase())) return null;
     const outs = this.damaging(att).filter((mv) => maxMoveFor(att, mv).name.toLowerCase().replace(/[^a-z]/g, '') === key)
-      .map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather }).frac * extra(mv) / FOE_HP }));
+      .map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather, terrain: o.terrain }).frac * extra(mv) / FOE_HP }));
     if (!outs.length || outs.some((x) => Math.abs(x.frac - outs[0].frac) > 0.005)) return null;
     return { frac: outs[0].frac, move: outs[0].mv.name, asMax: true };
   }
@@ -642,7 +643,7 @@ export class Advisor {
     // regular fights last ~3 turns, the boss 4-7 (the team does about 1.4x your best hit a turn, misses and weak CPUs included)
     // the damage log's measured factors (normal hits and Max Moves): scale what the calc predicts
     const calN = Math.min(1.6, Math.max(0.6, i.cal?.normal ?? 1)), calM = Math.min(1.6, Math.max(0.6, i.cal?.max ?? 1));
-    const myBest = Math.max(0.02, ...this.damaging(me).map((mv) => this.attackValue(me, mv, foe).v * calN));
+    const myBest = Math.max(0.02, ...this.damaging(me).map((mv) => this.attackValue(me, mv, foe, false, { weather: i.weather, terrain: i.terrain }).v * calN));
     const turnsLeft = Math.max(1, Math.min(10, Math.ceil((i.foeHp ?? 1) / (myBest * 1.4))));
     // The 10-turn limit: a foe still up after turn 10 blows the whole team out, whatever hearts are left (Garrett, Dec 12: Tapu
     // Fini outlasted 10 turns). When the pace seen so far (else the estimate) needs more turns than remain, it is a damage race.
@@ -659,7 +660,7 @@ export class Advisor {
     const mySt = (cat: string) => (i.status === 'par' ? 0.75 : i.status === 'brn' && cat === 'physical' ? 0.5 : 1);
     const attacks = this.damaging(me).map((mv) => {
       const n0 = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather, beforeFoe: i.beforeFoe });
-      const mx0 = this.attackValue(me, mv, foe, true, { weather: i.weather });
+      const mx0 = this.attackValue(me, mv, foe, true, { weather: i.weather, terrain: i.terrain });
       const n = { ...n0, v: n0.v * calN }, mx = { ...mx0, v: mx0.v * calM };
       // a move that would do nothing now (Future Sight already on its way) is not a usable attack this turn
       const gone = !maxed && noEffectNow(mv.name, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain });
@@ -672,7 +673,7 @@ export class Advisor {
     // the foe's own status: a burn halves its physical hits, paralysis costs it turns, sleep or freeze stops it until it wakes or the shockwave cures it
     const foeSt = (cat: string) => (i.foeStatus === 'brn' && cat === 'physical' ? 0.5 : i.foeStatus === 'par' ? 0.75 : i.foeStatus === 'slp' || i.foeStatus === 'frz' ? 0.3 : 1);
     const threats = this.damaging(i.foe).map((mv) => {
-      const h = hit(this.d, foe, mv, me, { asMax: true, defHpMult: maxed ? DYNAMAX_HP : 1, weather: i.weather });
+      const h = hit(this.d, foe, mv, me, { asMax: true, defHpMult: maxed ? DYNAMAX_HP : 1, weather: i.weather, terrain: i.terrain });
       const f = h.frac * foeSt(mv.cat);
       return { move: mv.name, type: mv.type, spread: isSpread(mv), mult: h.mult, ofCurrent: f / hpNow, ko: f >= hpNow, immune: h.immune, note: h.note };
     }).sort((a, b) => b.ofCurrent - a.ofCurrent);
@@ -738,14 +739,16 @@ export class Advisor {
         if (src.self >= hpNow * 0.98) { score *= 0.5; tags.unshift(`recoil (~${pct}% of your HP) could knock you out`); }
         else tags.push(`you lose ~${pct}% HP`);
       }
-      const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types }) || noEffectNow(n, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain });
+      const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types }) || noEffectNow(n, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain })
+        || (!maxed && prioBlocked(mv, me, foe, i.terrain) ? 'fails: Psychic Terrain blocks priority moves' : null);
       if (fail) { score = 0; tags.unshift(fail); }
       if (mv.target === 'all-other-pokemon') tags.push('also hits your allies');
       else if (isSpread(mv)) tags.push('hits all foes');
       if (!maxed && i.weather && src.h.note.some((t) => /^(sun|rain):/.test(t))) tags.push(src.h.note.find((t) => /^(sun|rain):/.test(t))!);
+      for (const t of src.h.note) if (/Terrain:/.test(t)) tags.push(t);
       // priority (Quick Attack, Sucker Punch, Aqua Jet...): it moves before the foe. Worth more when that hit finishes the foe,
       // or when the foe could knock you out first. Max Moves lose it.
-      if (!maxed && (mv.prio ?? 0) > 0 && score > 0) {
+      if (!maxed && prioNow(mv, me, i.terrain) > 0 && score > 0) {
         const myDmg = src.v / FOE_HP;
         if (i.foeHp != null && i.foeHp <= myDmg * 1.1) { score = Math.max(score * 1.3, bestN * 1.05); tags.unshift('priority: finishes it before it moves'); }   // any finishing hit will do: the one that lands first wins
         else if (worst >= 1 && !(i.beforeFoe ?? statsAt(me)[5] >= statsAt(foe)[5])) { score *= 1.15; tags.push('priority: hits before it can knock you out'); }
