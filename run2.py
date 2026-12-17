@@ -1303,7 +1303,7 @@ class Run:
     def new_mods():
         """What this fight's battle log says changes damage: stat stages per player ('foe' for the foe), burns, Helping Hand
         (player -> turns it boosted them), and the foe's own screens (kind -> turn put up)."""
-        return dict(stages={}, burned=set(), para=set(), helped={}, screens={}, seen=[])
+        return dict(stages={}, burned=set(), para=set(), helped={}, screens={}, seen=[], nullified=False, abil_back=set(), item_gone=set())
 
     STAT_KEY = {'attack': 'atk', 'defense': 'def', 'sp.atk': 'spa', 'spatk': 'spa', 'sp.def': 'spd', 'spdef': 'spd', 'speed': 'spe'}
 
@@ -1314,6 +1314,8 @@ class Run:
             return
         if re.search(r'stat changes|shockwave|nullif', m0, re.I):
             mods['stages'] = {}      # the foe's shockwave wipes everyone's stat changes
+            if re.search(r'abilit', m0, re.I):
+                mods['nullified'], mods['abil_back'] = True, set()    # and switches our abilities off until that Pokemon faints
             mods['seen'].append(key)
             return
         sm = re.match(r"^(?:([A-Za-z0-9_\-]{2,12})'s .+?|(?:The opposing )?(.+?))'s (Attack|Defense|Sp\. ?Atk|Sp\. ?Def|Speed)"
@@ -1345,6 +1347,12 @@ class Run:
             mods.setdefault('para', set()).discard(fm.group(1).lower())
             if fm.group(2).lower() == 'fainted':
                 mods['stages'].pop(fm.group(1).lower(), None)
+                mods.setdefault('abil_back', set()).add(fm.group(1).lower())
+        # a held item used up (Unburden): "Ridley's Araquanid restored its health using its Sitrus Berry!", "...ate its ... Berry!"
+        im = re.match(r"^([A-Za-z0-9_\-]{2,12})'s .+? (?:ate its|used its|using its|consumed its) ", m0, re.I) or \
+            re.search(r"Gem strengthened ([A-Za-z0-9_\-]{2,12})'s", m0, re.I)
+        if im:
+            mods.setdefault('item_gone', set()).add(im.group(1).lower())
         # "Sophie's Bellossom is ready to help Dedenne!": the game names the Pokemon helped, so find whose it is
         hm = re.search(r"ready to help (?:([A-Za-z0-9_\-]{2,12})'s )?(.+?)!?$", m0, re.I)
         if hm:
@@ -1369,7 +1377,8 @@ class Run:
         return dict(stages={k: {s: v for s, v in st.items() if v} for k, st in m['stages'].items() if any(st.values())},
                     burned=sorted(m['burned']), para=sorted(m.get('para', ())),
                     helped=sorted(k for k, t in m['helped'].items() if self.turn in t and k != '?'),
-                    screens={k: 5 - (self.turn - t) for k, t in m['screens'].items() if self.turn - t < 5})
+                    screens={k: 5 - (self.turn - t) for k, t in m['screens'].items() if self.turn - t < 5},
+                    nullified=bool(m.get('nullified')), abil_back=sorted(m.get('abil_back', ())), item_gone=sorted(m.get('item_gone', ())))
 
     def close_hit(self):
         """The hit being measured is over (the next move, a faint, the catch): what the foe's HP bar lost is its damage."""

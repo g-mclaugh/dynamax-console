@@ -330,7 +330,8 @@ function usedBy(f, name) {
 }
 // The fight's state for the page, all from the battle log: each side's stat changes and status, what is up on the field (screens,
 // Tailwind, Trick Room, weather, terrain), and the projected turn order by Speed (stages, paralysis, Tailwind, Trick Room).
-// Priority moves and Speed ties can change the order; a boss that acts twice moves a second time later in the turn (the log shows it
+// Speed abilities count (Swift Swim and the other weather ones, Surge Surfer, Quick Feet, Unburden, Slow Start) unless the foe's
+// shockwave switched them off. Priority moves and Speed ties can change the order; a boss that acts twice moves a second time later in the turn (the log shows it
 // both right after its first move and last), so that one is shown apart.
 const STAGE_NAME = { atk: 'Atk', def: 'Def', spa: 'Sp. Atk', spd: 'Sp. Def', spe: 'Speed' };
 const FIELD_TURNS = { 'Reflect': 5, 'Light Screen': 5, 'Aurora Veil': 5, 'Tailwind': 4, 'Safeguard': 5, 'Mist': 5, 'Trick Room': 5 };
@@ -362,13 +363,27 @@ function fightState(s, ctl, data) {
   const ours = [];
   for (const [mv, t] of Object.entries(last)) { const left = FIELD_TURNS[mv] - (turn - t); if (left > 0 && turn >= t) { up[mv] = left; (mv === 'Trick Room' ? field : ours).push({ t: `${mv} ${left}`, good: true, title: 'your side: turns left' }); } }
   // turn order
-  const spe = (id, key, ours) => {
+  // Speed abilities. The foe's shockwave ("nullified the stat changes and Abilities") switches ours off until that Pokemon faints.
+  const back = (m.abil_back || []).map(nk), gone = (m.item_gone || []).map(nk);
+  const WEATHER_SPEED = { 'Swift Swim': 'rain', 'Chlorophyll': 'sun', 'Sand Rush': 'sand', 'Slush Rush': 'hail' };
+  const spe = (id, key, ours, why) => {
     const mon = id && adv.mon(id); if (!mon) return null;
     let v = DMX.statsAt(mon)[5];
     const n = (st[key] || {}).spe || 0;
-    v *= n >= 0 ? (2 + n) / 2 : 2 / (2 - n);
-    if (key === 'foe' ? f.foe_status === 'par' : para.includes(key)) v *= 0.5;
-    if (ours && up['Tailwind']) v *= 2;
+    if (n) { v *= n >= 0 ? (2 + n) / 2 : 2 / (2 - n); why.push(`${n > 0 ? '+' : ''}${n} Speed`); }
+    const ab = mon.ability, off = ours && m.nullified && !back.includes(key);
+    const statused = key === 'foe' ? !!f.foe_status : burned.includes(key) || para.includes(key);
+    if (ab && off && [...Object.keys(WEATHER_SPEED), 'Surge Surfer', 'Quick Feet', 'Unburden', 'Slow Start'].includes(ab)) why.push(`${ab} switched off by the shockwave`);
+    else if (ab) {
+      if (WEATHER_SPEED[ab] && f.weather === WEATHER_SPEED[ab]) { v *= 2; why.push(`${ab} ×2`); }
+      if (ab === 'Surge Surfer' && f.terrain === 'electric') { v *= 2; why.push('Surge Surfer ×2'); }
+      if (ab === 'Quick Feet' && statused) { v *= 1.5; why.push('Quick Feet ×1.5'); }
+      if (ab === 'Unburden' && key !== 'foe' && gone.includes(key)) { v *= 2; why.push('Unburden ×2 (item used up)'); }
+      if (ab === 'Slow Start' && turn <= 5) { v *= 0.5; why.push('Slow Start ½'); }
+    }
+    // paralysis halves Speed, except with Quick Feet working
+    if ((key === 'foe' ? f.foe_status === 'par' : para.includes(key)) && !(ab === 'Quick Feet' && !off)) { v *= 0.5; why.push('paralyzed ½'); }
+    if (ours && up['Tailwind']) { v *= 2; why.push('Tailwind ×2'); }
     return Math.floor(v);
   };
   const down = (f.down || []).map(nrm);
@@ -376,10 +391,11 @@ function fightState(s, ctl, data) {
   team.forEach((t, i) => {
     const id = i === 0 ? (s.battle && s.battle.me) || t.mon : t.mon, key = nrm(t.name || '');
     if (!id) return;
-    order.push({ name: t.name || (i === 0 ? 'You' : 'P' + (i + 1)), mon: id, spe: spe(id, key, true), me: i === 0, down: down.includes(key) });
+    const why = [];
+    order.push({ name: t.name || (i === 0 ? 'You' : 'P' + (i + 1)), mon: id, spe: spe(id, key, true, why), why, me: i === 0, down: down.includes(key) });
   });
   const foe = s.battle && s.battle.foe;
-  if (foe) order.push({ name: (adv.mon(foe) || {}).name || 'Foe', mon: foe, spe: spe(foe, 'foe', false), foe: true, twice: !!f.weak });
+  if (foe) { const why = []; order.push({ name: (adv.mon(foe) || {}).name || 'Foe', mon: foe, spe: spe(foe, 'foe', false, why), why, foe: true, twice: !!f.weak }); }
   const tr = !!up['Trick Room'];
   order.sort((a, b) => ((b.spe ?? -1) - (a.spe ?? -1)) * (tr ? -1 : 1));
   return { me: chips(meKey).concat(ours), foe: foeChips, field, order, trickRoom: tr };

@@ -398,7 +398,7 @@ function fightCard(id, hp, side, cls, fight, mods) {
 // projected turn order (Speed, stages, paralysis, Tailwind, Trick Room), then what is up on the field
 function orderLine(fs) {
   if (!fs || !fs.order.length) return '';
-  const oc = (o) => `<span class="oc ${o.me ? 'me' : ''} ${o.foe ? 'foe' : ''} ${o.down ? 'down' : ''}" title="${esc(o.name)}${o.spe != null ? ' · Speed ' + o.spe : ''}${o.down ? ' · fainted' : ''}">${spr(o.mon, 24, false)}<span>${esc(o.me ? 'You' : o.name)}</span>${o.twice ? '<b>×2</b>' : ''}</span>`;
+  const oc = (o) => `<span class="oc ${o.me ? 'me' : ''} ${o.foe ? 'foe' : ''} ${o.down ? 'down' : ''}" title="${esc(o.name)}${o.spe != null ? ' · Speed ' + o.spe : ''}${o.why && o.why.length ? ' (' + esc(o.why.join(', ')) + ')' : ''}${o.down ? ' · fainted' : ''}">${spr(o.mon, 24, false)}<span>${esc(o.me ? 'You' : o.name)}</span>${o.twice ? '<b>×2</b>' : ''}</span>`;
   const tw = fs.order.find((o) => o.twice);
   return `<div class="order" title="By Speed: priority moves and ties can change it${tw ? '. It acts twice: its second move comes later in the turn, sometimes right after the first, sometimes last' : ''}"><span class="lab">${fs.trickRoom ? 'Order (Trick Room)' : 'Turn order'}</span>${fs.order.map(oc).join('<span class="ar">›</span>')}</div>` +
     (fs.field.length ? `<div class="order"><span class="lab">Field</span>${modChips(fs.field)}</div>` : '');
