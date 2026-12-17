@@ -60,6 +60,38 @@ export function failsNow(n: string, c: { terrain?: string | null; foeStatus?: St
   }
   return null;
 }
+/** A move used earlier this fight: by you (`mine`) or by a teammate (field effects such as Reflect cover the whole team). */
+export interface UsedMove { move: string; turn: number; mine?: boolean }
+/** Team-side effects and how many turns they last (the turn they are used counts as the first). */
+const SIDE_TURNS: Record<string, number> = { Reflect: 5, 'Light Screen': 5, 'Aurora Veil': 5, Safeguard: 5, Mist: 5, 'Lucky Chant': 5, Tailwind: 4 };
+/** Your own moves that do nothing more once they have worked (until you leave the fight). */
+const ONCE = new Set(['Focus Energy', 'Ingrain', 'Aqua Ring', 'Leech Seed', 'Perish Song', 'Mean Look', 'Block', 'Spider Web', 'Stealth Rock', 'Spikes', 'Toxic Spikes', 'Sticky Web', 'Imprison', 'Laser Focus']);
+const WEATHER_OF: Record<string, string> = { 'Sunny Day': 'sun', 'Rain Dance': 'rain', Sandstorm: 'sand', Hail: 'hail' };
+const TERRAIN_OF: Record<string, string> = { 'Electric Terrain': 'electric', 'Grassy Terrain': 'grassy', 'Misty Terrain': 'misty', 'Psychic Terrain': 'psychic' };
+/**
+ * Why using `n` again this turn does nothing (or fails), given what was used earlier this fight, else null.
+ * (Garrett, Dec 16: Future Sight and Reflect were advised turn after turn although only the first use did anything.)
+ */
+export function noEffectNow(n: string, c: { used?: UsedMove[] | null; turn: number; weather?: string | null; terrain?: string | null }): string | null {
+  const used = c.used ?? [];
+  const last = (mine: boolean | null) => used.filter((u) => u.move === n && (mine === null || !!u.mine === mine)).reduce((a, u) => Math.max(a, u.turn), -99);
+  if (SIDE_TURNS[n]) {
+    const t = last(null), left = t + SIDE_TURNS[n] - c.turn;
+    if (left > 0) return `already up: ${left} more turn${left === 1 ? '' : 's'}`;
+  }
+  if (n === 'Future Sight' || n === 'Doom Desire') {
+    const t = last(true);
+    if (c.turn - t <= 2) return `fails: your ${n} lands at the end of turn ${t + 2}`;
+  }
+  if (n === 'Trick Room' && c.turn - last(null) < 5) return 'already up: using it again ends it';
+  if (n === 'Yawn' && c.turn - last(true) <= 1) return 'fails: the foe is already drowsy';
+  if (ONCE.has(n) && last(true) > -99) return 'already used this fight: it does nothing more';
+  if (WEATHER_OF[n] && c.weather === WEATHER_OF[n]) return `fails: it is already ${n === 'Sunny Day' ? 'sunny' : n === 'Rain Dance' ? 'raining' : n === 'Hail' ? 'hailing' : 'a sandstorm'}`;
+  if (TERRAIN_OF[n] && c.terrain === TERRAIN_OF[n]) return 'fails: that terrain is already up';
+  return null;
+}
+/** Measured-vs-projected damage factors (from the console's damage log): normal attacks and Max Moves. 1 = the calc is right. */
+export interface DamageCal { normal?: number; max?: number }
 export const RECHARGE = new Set(['Hyper Beam', 'Giga Impact']);
 export const TWO_TURN = new Set(['Solar Beam', 'Skull Bash', 'Sky Attack', 'Meteor Beam', 'Hyper Beam', 'Giga Impact', 'Dive', 'Dig', 'Fly', 'Bounce', 'Solar Blade', 'Phantom Force', 'Shadow Force', 'Razor Wind', 'Sky Drop']);
 /** Two-turn moves that hide the user on the first turn, so the foe's attack that turn misses. */
@@ -117,6 +149,23 @@ export class Advisor {
       if (self > 0) v *= 1 - Math.min(0.5, 0.6 * self);
     }
     return { v, h, self, doubled };
+  }
+  /**
+   * What the calc expects one landed hit to take off the foe's HP bar (0 to 1), for the damage log: `moveText` is the move as the
+   * battle text names it ("Crunch", "Max Darkness"). A Max Move is matched to the move it came from; null when that is ambiguous.
+   */
+  predictHit(attId: string, moveText: string, foeId: string, o: { weather?: string | null } = {}): { frac: number; move: string; asMax: boolean } | null {
+    const a0 = this.mon(attId), foe = this.mon(foeId);
+    if (!a0 || !foe) return null;
+    const att = this.tf(a0, foe);
+    const key = moveText.toLowerCase().replace(/[^a-z]/g, '');
+    const direct = att.moves.map(this.move).find((mv) => mv && mv.cat !== 'status' && mv.name.toLowerCase().replace(/[^a-z]/g, '') === key);
+    if (direct) return { frac: hit(this.d, att, direct, foe, { weather: o.weather }).frac / FOE_HP, move: direct.name, asMax: false };
+    if (!/^(g-?)?max/.test(moveText.trim().toLowerCase())) return null;
+    const outs = this.damaging(att).filter((mv) => maxMoveFor(att, mv).name.toLowerCase().replace(/[^a-z]/g, '') === key)
+      .map((mv) => ({ mv, frac: hit(this.d, att, mv, foe, { asMax: true, weather: o.weather }).frac / FOE_HP }));
+    if (!outs.length || outs.some((x) => Math.abs(x.frac - outs[0].frac) > 0.005)) return null;
+    return { frac: outs[0].frac, move: outs[0].mv.name, asMax: true };
   }
   /** Spread moves from the foe that would hit your whole team. */
   foeSpread(foe: Mon) { return this.damaging(foe).filter(isSpread); }
@@ -561,6 +610,10 @@ export class Advisor {
     paceTurns?: number | null;
     /** a two-turn move in progress (index into your moves) */
     pending?: { k: number; kind: 'finish' | 'recharge' } | null;
+    /** moves used earlier this fight (yours and the team's), so a screen that is still up or a Future Sight on its way is not advised again */
+    used?: UsedMove[] | null;
+    /** how far the calc's damage is off, measured on earlier hits (the console's damage log) */
+    cal?: DamageCal | null;
   }) {
     const foe = withStages(i.foe, i.foeStages);
     const me = withStages(this.tf(i.me, i.foe), i.stages);
@@ -572,7 +625,9 @@ export class Advisor {
     const ppMax = basePP(i.me, this.d.moves);
     // about how many more turns the fight lasts: the foe's HP over the team's damage a turn. Calibrated on the logged runs:
     // regular fights last ~3 turns, the boss 4-7 (the team does about 1.4x your best hit a turn, misses and weak CPUs included)
-    const myBest = Math.max(0.02, ...this.damaging(me).map((mv) => this.attackValue(me, mv, foe).v));
+    // the damage log's measured factors (normal hits and Max Moves): scale what the calc predicts
+    const calN = Math.min(1.6, Math.max(0.6, i.cal?.normal ?? 1)), calM = Math.min(1.6, Math.max(0.6, i.cal?.max ?? 1));
+    const myBest = Math.max(0.02, ...this.damaging(me).map((mv) => this.attackValue(me, mv, foe).v * calN));
     const turnsLeft = Math.max(1, Math.min(10, Math.ceil((i.foeHp ?? 1) / (myBest * 1.4))));
     // The 10-turn limit: a foe still up after turn 10 blows the whole team out, whatever hearts are left (Garrett, Dec 12: Tapu
     // Fini outlasted 10 turns). When the pace seen so far (else the estimate) needs more turns than remain, it is a damage race.
@@ -588,8 +643,12 @@ export class Advisor {
     // your own status: paralysis loses a quarter of your turns, a burn halves physical damage
     const mySt = (cat: string) => (i.status === 'par' ? 0.75 : i.status === 'brn' && cat === 'physical' ? 0.5 : 1);
     const attacks = this.damaging(me).map((mv) => {
-      const n = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather });
-      const mx = this.attackValue(me, mv, foe, true, { weather: i.weather });
+      const n0 = this.attackValue(me, mv, foe, false, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, weather: i.weather });
+      const mx0 = this.attackValue(me, mv, foe, true, { weather: i.weather });
+      const n = { ...n0, v: n0.v * calN }, mx = { ...mx0, v: mx0.v * calM };
+      // a move that would do nothing now (Future Sight already on its way) is not a usable attack this turn
+      const gone = !maxed && noEffectNow(mv.name, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain });
+      if (gone) n.v = 0;
       return { mv, n, mx };
     });
     const usable = attacks.filter((a) => left(a.mv.name) > 0);
@@ -640,6 +699,8 @@ export class Advisor {
         }
         const s = supBy.get(n);
         let sc = (s?.k ?? 0.03) * bestN;
+        const done = noEffectNow(n, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain });
+        if (done) return { move: n, type: mv.type, cat: 'status', power: 0, label: n, kind: s?.label ?? 'Status', score: 0, tags: [done], support: done, ...base };
         if (['Protect', 'Detect', 'Endure', 'King’s Shield', 'Spiky Shield', 'Baneful Bunker'].includes(n) && worst >= 1 && hearts <= 2) sc = Math.max(sc, (hearts <= 1 ? 0.9 : 0.5) * bestN);
         if (race && n !== 'Helping Hand') { sc *= 0.3; tags.unshift('no time: the 10-turn limit'); }
         // the row is named by the move itself (Iron Defense), the kind of help it gives (Bulk up) goes in its tag line
@@ -662,7 +723,7 @@ export class Advisor {
         if (src.self >= hpNow * 0.98) { score *= 0.5; tags.unshift(`recoil (~${pct}% of your HP) could knock you out`); }
         else tags.push(`you lose ~${pct}% HP`);
       }
-      const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types });
+      const fail = maxed ? null : failsNow(n, { terrain: i.terrain, foeStatus: i.foeStatus, turn: i.turn, myTypes: me.types, foeTypes: foe.types }) || noEffectNow(n, { used: i.used, turn: i.turn, weather: i.weather, terrain: i.terrain });
       if (fail) { score = 0; tags.unshift(fail); }
       if (mv.target === 'all-other-pokemon') tags.push('also hits your allies');
       else if (isSpread(mv)) tags.push('hits all foes');

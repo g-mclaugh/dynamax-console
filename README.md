@@ -81,6 +81,12 @@ To stop, close the black window (or press Ctrl+C in it).
   Dynamax and take caught Pokémon at random).
 - **Silhouettes**: each fight teaches the console what the Pokémon at that spot looks like on the map, so its guesses improve as you
   play. **Send silhouettes & views** shares what it learnt (see below).
+- **Room**: share your reads with your party on pokeutilities.com. Each player picks their own player number; a number another
+  console is already sharing is refused. Friends without a console can join the room on the site as their player number and still get
+  their move, swap, scientist and item advice, the route, the team and the shiny check at the end. **Leave room** frees your number.
+- **Damage check** (under the team): what each hit took off the foe's HP bar against what the calc expected, over all your runs
+  (`diag/damage_obs.jsonl`). Once 5 clean hits are measured (no crits, stat changes, burns or Helping Hand), the fight advice scales its
+  damage by the measured factor.
 
 ## Silhouette progress
 

@@ -193,6 +193,12 @@ function compute(s, ctl, data, foes) {
       res.fork = adviseMap.fork;
       res.byOption = [...adviseMap.byOption.entries()];
       res.path = adviseMap.best.pick; // best path index per row
+      // the site (a room) shows the route the console page showed, its 90 s lock included, not one worked out again a moment later
+      const sh = ctl.site && s.shown_route;
+      if (sh && sh.row === row && Array.isArray(sh.path) && sh.path.length === res.path.length && sh.path.every((k, f) => k == null || (stages[f] && stages[f].options[k]))) {
+        res.consoleRoute = true;
+        if (sh.path.join(',') !== res.path.join(',')) { res.path = sh.path.slice(); res.shownDiffers = true; }
+      }
       LAST_ROUTE = { path: res.path, stages, chosen: res.chosen };
       res.nodes = matchLive(live, stages, row);
       res.stages = stages.map((st) => st.options.map((o) => ({ type: o.type, links: o.links, guess: o.monGuess || null })));
@@ -218,7 +224,8 @@ function compute(s, ctl, data, foes) {
         const sw = steps.filter((st) => st.swap).map((st) => `catch ${st.swap} in ${st.title} for the boss`);
         if (sw.length) why.push(sw.join(', '));
         if (adviseMap.best.survive != null) why.push(`hearts last ${Math.round(adviseMap.best.survive * 100)}%`);
-        res.routeWhy = why;
+        res.routeWhy = res.shownDiffers ? ['the route the console chose and kept (it holds a route while you choose)'] : why;
+        if (res.shownDiffers) { res.stepInfo = {}; LAST_ROUTE.events = {}; }
       } catch (e) { /* the route without its reasons */ }
       return res;
     }
@@ -316,6 +323,29 @@ const gainWord = (g) => (g >= 8 ? 'clear upgrade' : g >= 3 ? 'slight upgrade' : 
 
 // The fight: what to do this turn, with the move rows' screen positions so the overlay can mark them.
 const nrm = (x) => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const myNameOf = (s) => (s.pick && s.pick.players && s.pick.players[0]) || null;
+// the moves used this fight (run2 fight.used: who, move, turn), as the advisor wants them: whose they were relative to `name`
+function usedBy(f, name) {
+  return ((f && f.used) || []).map((u) => ({ move: u.move, turn: u.turn, mine: !!name && nrm(u.who) === nrm(name) }));
+}
+// Projected vs actual damage: each hit the console measured (run2 dmg_obs: the foe's HP bar before and after) against what the calc
+// expected. Hits the calc cannot judge are left out: crits, misses, finishing blows (the bar ran out), stat changes on either side,
+// burns, Helping Hand. `factors` (median measured/projected, normal hits and Max Moves) feed back into the fight advice.
+function damageCheck(obs, data) {
+  const adv = getAdvisor(data), rows = [];
+  for (const o of obs || []) {
+    const pr = adv.predictHit(o.mon, o.move, o.foe, { weather: o.weather });
+    if (!pr || pr.frac <= 0) continue;
+    const actual = Math.max(0, (o.hp0 || 0) - (o.hp1 || 0));
+    const skip = o.crit ? 'critical hit' : o.miss ? 'missed or blocked' : o.ko ? 'finished the foe' : o.foe_def || o.atk_mod ? 'stat changes' : o.burned ? 'burned' : o.helped ? 'Helping Hand' : actual <= 0.005 ? 'no damage read' : '';
+    rows.push({ t: o.t, who: o.who, me: !!o.me, mon: o.mon, foe: o.foe, move: o.move, asMax: pr.asMax, base: pr.move, predicted: pr.frac, actual, ratio: actual / pr.frac, skip });
+  }
+  const med = (a) => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), k = b.length >> 1; return b.length % 2 ? b[k] : (b[k - 1] + b[k]) / 2; };
+  const good = rows.filter((r) => !r.skip && r.ratio > 0.2 && r.ratio < 5);
+  const fac = (max) => { const g = good.filter((r) => r.asMax === max); const m = med(g.map((r) => r.ratio)); return { n: g.length, f: m == null || g.length < 5 ? 1 : Math.min(1.6, Math.max(0.6, m)) }; };
+  const n = fac(false), m = fac(true);
+  return { rows, used: good.length, factors: { normal: n.f, max: m.f }, counts: { normal: n.n, max: m.n } };
+}
 // how many more turns the foe should take at the pace seen this fight: its HP bar at the start of each turn (run2 turn_hp)
 function paceOf(f, b) {
   const th = (f && f.turn_hp) || {}, turn = (f && f.turn) || 0, now = b.foe_hp;
@@ -355,7 +385,8 @@ function computeFight(s, ctl, data, memo) {
     r = adv.adviseBattle({ me, hp: HPS(b.hp && b.hpmax ? b.hp / b.hpmax : 1), foe, turn: Math.max(1, f.turn || 1),
       dyn: maxed ? 'active' : f.dynamax.ready === true ? 'available' : 'unavailable', allies: 3, humans: humans - 1,
       pp, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
-      foeStatus: f.foe_status || null, terrain: f.terrain || null, weather: f.weather || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null, paceTurns: paceOf(f, b) });
+      foeStatus: f.foe_status || null, terrain: f.terrain || null, weather: f.weather || null, dynTurn: (f.dynamax && f.dynamax.turn) || undefined, twice: !!f.weak, foeHp: b.foe_hp != null ? b.foe_hp : null, paceTurns: paceOf(f, b),
+      used: usedBy(f, myNameOf(s)), cal: (memo && memo.cal) || null });
   } catch (e) { res.why = 'Advisor error: ' + e.message; return res; }
   res.ok = true; res.headline = r.headline; res.dyn = r.dyn; res.notes = r.notes; res.maxed = maxed;
   res.race = !!r.race; res.turnNote = r.notes.find((n) => /^Turn /.test(n)) || null;
@@ -380,6 +411,12 @@ function computeFight(s, ctl, data, memo) {
   } catch (e) { /* advice without it */ }
   res.moveMenu = !!b.move_menu; res.cmdMenu = !!b.cmd_menu; res.dmaxPos = b.dynamax_pos || null;
   // pair each menu row with the advisor's row: by name, or by position while Dynamaxed (the menu then lists Max Moves)
+  if (ctl.derived && !(b.moves || []).some((m) => m.name)) {
+    // a player with no console of their own (the site, in a room): no menu on screen, so list their moves as the advisor ranks them
+    res.menu = r.rows.map((x) => ({ y: null, shown: x.move, score: x.score, dmg: x.dmg != null ? x.dmg : null, cat: x.cat, pick: !!x.pick, out: !!x.out, tag: x.tags[0] || '',
+      label: maxed && x.cat !== 'status' ? x.maxName || x.move : maxed ? 'Max Guard' : x.label, from: maxed ? x.move : null }));
+    return res;
+  }
   res.menu = (b.moves || []).map((m, i) => {
     const key = m.name || (maxed && m.base) || null;
     let row = key ? r.rows.find((x) => nrm(x.move) === nrm(key)) : null;
@@ -413,14 +450,16 @@ function teamPlan(s, ctl, adv) {
 function computeItems(s, ctl, data, memo) {
   const adv = getAdvisor(data), res = { ok: false, why: '' };
   const enc = s.encounter;
-  const offered = (enc && enc.offer) || [];
+  const offered = ctl.allItems ? ['*'] : (enc && enc.offer) || [];
   if (!offered.length) { res.why = 'Waiting for the item list.'; return res; }
   const team = buildTeam(s, ctl, adv), me = adv.mon(ctl.me) || adv.mon(memo && memo.me) || team[0].mon && adv.mon(team[0].mon) || adv.mon(s.battle && s.battle.me);
   const plan = teamPlan(s, ctl, adv);
   if (!me || !plan) { res.why = !plan ? 'No boss chosen (control page).' : 'Your Pokémon is not known (control page).'; return res; }
   const src = (memo && memo.moves) || [];
   const pp = me.moves.map((n) => { const m = src.find((x) => x.name && nrm(x.name) === nrm(n)); return m ? m.pp : null; });
-  const r = adv.adviseItems(me.id, DMX.HP_FRAC[team[0].hp] || 1, offered, plan, null, pp.every((v) => v != null) ? pp : null);
+  const r = ctl.allItems ? adv.rankPool(me.id, DMX.HP_FRAC[team[0].hp] || 1, plan, null, pp.every((v) => v != null) ? pp : null)
+    : adv.adviseItems(me.id, DMX.HP_FRAC[team[0].hp] || 1, offered, plan, null, pp.every((v) => v != null) ? pp : null);
+  res.all = !!ctl.allItems;
   res.ok = true; res.rows = r.rows.map((x) => ({ item: x.item, gain: x.gain, text: x.text })); res.best = r.best && r.best.item;
   return res;
 }
@@ -497,7 +536,7 @@ function computeTeam(s, ctl, data, foes, memo) {
         const mx = !!(f.dynamax && f.dynamax.mate && m.name && nrm(f.dynamax.mate) === nrm(m.name));   // they Dynamaxed (seen in the battle log)
         const r = adv.adviseBattle({ me: adv.mon(m.mon), hp: m.hp, foe, turn: Math.max(1, f.turn || 1), dyn: mx ? 'active' : 'unavailable', allies: 3, humans: humansOf(s, ctl) - 1,
           pp: null, hearts: Math.max(1, s.route && s.route.hearts != null ? s.route.hearts : 4), boss: foe.boss ? null : boss || null, fightsLeft: Math.max(0, 3 - (s.fight_no || 1)),
-          foeStatus: f.foe_status || null, twice: !!f.weak });
+          foeStatus: f.foe_status || null, twice: !!f.weak, terrain: f.terrain || null, weather: f.weather || null, used: usedBy(f, m.name), cal: (memo && memo.cal) || null });
         const p = r.rows.find((x) => x.pick) || r.rows[0];
         row.move = p ? p.move : null; row.label = p ? (mx && p.cat !== 'status' ? p.maxName || p.move : mx ? 'Max Guard' : p.label) : null;
         row.tag = p && p.tags ? p.tags[0] || '' : '';
@@ -533,4 +572,4 @@ function computeScientist(s, ctl, data) {
     better: Math.round(x.better * 100), verdict: x.better >= 0.6 ? 'take' : x.better >= 0.45 ? 'maybe' : 'pass' }));
   return res;
 }
-if (typeof module !== 'undefined') module.exports = { compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf, ranksOf, gradeOf };
+if (typeof module !== 'undefined') module.exports = { compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf, ranksOf, gradeOf, damageCheck };

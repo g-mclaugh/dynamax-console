@@ -397,10 +397,16 @@ class Run:
         self.view = dict(kind='other', cursor=None, maxed=False, dmax=False, t=0.0)
         self.new_run()
         self.load()
+        self.dmg_obs = []       # measured hits, across runs (diag/damage_obs.jsonl): the page compares them with the calc
+        try:
+            with open(os.path.join(A.log, 'damage_obs.jsonl'), encoding='utf-8') as fh:
+                self.dmg_obs = [json.loads(x) for x in fh.readlines()[-400:] if x.strip()]
+        except Exception:
+            pass
 
     KEEP = ('fight_no', 'turn', 'foes', 'bosses', 'boss_rows', 'boss_unknown', 'boss_type', 'pick', 'cards', 'me', 'me_name', 'moves', 'base_moves', 'foe', 'items', 'swap', 'dyn',
             'chosen', 'glow', 'sil_checks', 'my_name', 'lobby', 'phase', 'results', 'map_rows',
-            'faints', 'storm', 'storm_free', 'faint_pend', 'map_hearts', 'down', 'mates_hp')
+            'faints', 'storm', 'storm_free', 'faint_pend', 'map_hearts', 'down', 'mates_hp', 'used')
 
     def save(self):
         try:
@@ -501,6 +507,8 @@ class Run:
         self.storm = 4          # hearts left as the storm messages tell it (3: "raging above you", 2: "even stronger", 1: "too strong")
         self.map_hearts = None  # hearts read off the map (the bridge), the last time the map was up
         self.turn_hp = {}
+        self.used = []          # moves used this fight: {who, move, turn} (a screen still up, a Future Sight on its way)
+        self.dmg_pend = None    # a hit being measured: the foe's HP bar before it, until the next move or turn
         self.down = {}          # player name -> when their Pokemon fainted, until "X's Pokemon recovered from fainting!"
         self.mates_hp = [None, None, None]   # teammates' HP bars (the panels top left on the command/move menu), draft order
         self.mates_hps = [[], [], []]
@@ -524,6 +532,13 @@ class Run:
                     self.ctl[k] = p[k]
             if p.get('boss') or p.get('boss_unknown') is False:
                 self.boss_unknown = False     # you named the boss (or said it is known): the screen's "mystery" is off
+            if 'shown' in p:
+                self.shown = p['shown']      # the route the console page shows (its 90 s lock included): the room's site shows the same
+            if 'cal' in p:
+                self.cal = p['cal']          # the damage log's factors, worked out by the page
+            if set(p) <= {'shown', 'cal'}:
+                self.bump()
+                return
             if p.get('foe_form'):
                 self.set_foe_form(str(p['foe_form']), int(p.get('fight') or self.fight_no or 0))
             self.save_ctl()
@@ -600,6 +615,8 @@ class Run:
             self.terrain = self.weather = None
             self.foe_hps, self.foe_hp = [], None
             self.turn_hp = {}
+            self.close_hit()
+            self.used, self.fight_mods = [], dict(foe_def=False, atk=set(), burned=set())
             self.results[str(self.fight_no)] = dict(state='fighting')
             self.swap = None
             self.twice = False
@@ -689,7 +706,7 @@ class Run:
         if tp and kind != 'swap' and time.time() - tp[0] > 1.5:
             self.take_pend = None
             if not getattr(self, 'swap_keep', False):
-                self.set_me(tp[1], 'swap screen: you took it')
+                self.set_me(tp[1], 'swap screen: you took it', fresh=True)
         phantom = self.fight_no > 0 and not self.foes.get(str(self.fight_no)) and not self.foe
         # some captures flicker between the draft and 'other' (Dec 12: a friend's draft did, and a second of fake "draft" follows
         # "Communicating..." and the catch in fights): a draft is real once it is most of the frames over the last 3 s
@@ -932,6 +949,7 @@ class Run:
             self.terrain = None
             event('terrain', terrain=None)
         self.owner_from(msg)
+        self.track_moves(msg)
         gm = re.match(r"Go! (.+?)!$", msg.strip())
         if gm and self.me:
             # "Go! Exploud!" sends out YOUR Pokemon: it corrects a wrong "you took it" (Dec 13: a friend's flickering swap screen)
@@ -1104,7 +1122,7 @@ class Run:
                 self.pick.setdefault('picks', {})[who] = mon['id']
                 event('scientist_trade', who=who, mon=mon['id']); self.fresh_mon(who)
                 if who == self.my_name:
-                    self.me, self.me_name = mon['id'], mon['name']
+                    self.set_me(mon['id'], 'scientist trade', fresh=True)
             self.scientist_t = 0.0
         return True
 
@@ -1234,6 +1252,74 @@ class Run:
             event('path_glow', row=row, spot='%d%s' % (row + 1, 'ABCD'[k]))
         except Exception as e:
             print('glow:', e)
+
+    def who_mon(self, who):
+        """The Pokemon a player has now: yours, else theirs from the draft (updated by swaps and trades)."""
+        if self.my_name and who.lower() == self.my_name.lower():
+            return self.me
+        picks = self.pick.get('picks') or {}
+        return next((v for k, v in picks.items() if k.lower() == who.lower()), None)
+
+    def track_moves(self, msg):
+        """'Poppy's Glalie used Crunch!': remember the move for this fight (screens, Future Sight), and measure what each hit took off
+        the foe's HP bar against what the calc expected (the page compares them: the damage log)."""
+        if not self.fight_no:
+            return
+        m0 = msg.strip()
+        mods = self.__dict__.setdefault('fight_mods', dict(foe_def=False, atk=set(), burned=set()))
+        if re.search(r'stat changes|shockwave|nullif', m0, re.I):
+            mods['foe_def'], mods['atk'] = False, set()     # the foe's shockwave wipes everyone's stat changes
+        sm = re.match(r"(?:([A-Za-z0-9_\-]{2,12})'s .+?|(?:The opposing )?.+?)'s (Attack|Defense|Sp\. ?Atk|Sp\. ?Def)\b.*?(rose|fell|fel)", m0, re.I)
+        if sm:
+            if sm.group(1) and sm.group(2).lower().replace(' ', '') in ('attack', 'sp.atk'):
+                mods['atk'].add(sm.group(1).lower())
+            elif not sm.group(1) and sm.group(2).lower().replace(' ', '') in ('defense', 'sp.def'):
+                mods['foe_def'] = True
+        bm = re.match(r"([A-Za-z0-9_\-]{2,12})'s .+? was burned", m0, re.I)
+        if bm:
+            mods['burned'].add(bm.group(1).lower())
+        if re.search(r'is ready to help', m0, re.I):
+            self.helped_turn = self.turn
+        p = self.dmg_pend
+        if p:
+            if re.search(r'critical hit', m0, re.I):
+                p['crit'] = True
+            if re.search(r'missed|avoided|unaffected|doesn.t affect|protected itself|but it failed', m0, re.I):
+                p['miss'] = True
+        um = re.match(r"([A-Za-z0-9_\-]{2,12})'s (.+?) used (.+?)!$", m0)
+        # the text box types itself out and is read several times: one use per player, move and turn (a repeat read must not end the hit)
+        if um and any(u['who'].lower() == um.group(1).lower() and u['move'] == um.group(3).strip() and u['turn'] == self.turn for u in self.used):
+            return
+        foe_used = not um and re.match(r"(?:The opposing )?[A-Z].+? used .+?!$", m0)
+        if um or foe_used or re.search(r'fainted|is weak|was caught|turn ended|cheered', m0, re.I):
+            self.close_hit()
+        if not um:
+            return
+        who, mon_text, move = um.group(1), um.group(2), um.group(3).strip()
+        self.used = (self.used + [dict(who=who, move=move, turn=self.turn)])[-40:]
+        mon = self.who_mon(who)
+        if mon and self.foe and self.foe_hp is not None:
+            self.dmg_pend = dict(t=round(time.time(), 1), fight=self.fight_no, turn=self.turn, who=who, me=bool(self.my_name and who.lower() == self.my_name.lower()),
+                                 mon=mon, mon_text=mon_text, move=move, foe=self.foe, hp0=round(self.foe_hp, 3), weather=getattr(self, 'weather', None),
+                                 terrain=getattr(self, 'terrain', None), foe_def=mods['foe_def'], atk_mod=who.lower() in mods['atk'], burned=who.lower() in mods['burned'],
+                                 helped=getattr(self, 'helped_turn', None) == self.turn, crit=False, miss=False)
+
+    def close_hit(self):
+        """The hit being measured is over (the next move, a faint, the catch): what the foe's HP bar lost is its damage."""
+        p, self.dmg_pend = getattr(self, 'dmg_pend', None), None
+        if not p or self.foe_hp is None or self.foe != p['foe']:
+            return
+        p['hp1'] = round(self.foe_hp, 3)
+        p['ko'] = p['hp1'] <= 0.01      # the bar emptied: the hit may have been bigger than what was left
+        self.dmg_obs = (getattr(self, 'dmg_obs', []) + [p])[-400:]
+        event('hit', who=p['who'], move=p['move'], hp0=p['hp0'], hp1=p['hp1'])
+        if A.log:
+            try:
+                os.makedirs(A.log, exist_ok=True)
+                with open(os.path.join(A.log, 'damage_obs.jsonl'), 'a', encoding='utf-8') as fh:
+                    fh.write(json.dumps(p) + '\n')
+            except Exception:
+                pass
 
     def spend_pp(self, msg):
         """'Ash's Clefable used Dazzling Gleam!': take its PP off at once (2 against the boss's Pressure), so the advice
@@ -1370,13 +1456,17 @@ class Run:
             return True
         return False
 
-    def set_me(self, mid, why):
+    def set_me(self, mid, why, fresh=False):
+        """`fresh`: a Pokemon you just took (the catch, the scientist) comes at full HP and PP. Its HP is unknown until its first
+        menu, not the last Pokemon's (Dec 16: after taking Bouffalant, the old Pokemon's 40/166 made the scientist say trade)."""
         mon = next((x for x in DEX.rentals + DEX.bosses if x['id'] == mid), None)
         if not mon or mid == self.me:
             return
         self.me_prev = self.me
         self.me, self.me_name = mid, mon['name']
         self.moves, self.base_moves = [], []
+        if fresh:
+            self.hp = self.hpmax = None
         if self.my_name:
             self.pick.setdefault('picks', {})[self.my_name] = mid
         event('me_set', mon=mid, why=why)
@@ -1402,7 +1492,7 @@ class Run:
             hit = difflib.get_close_matches(who, pl, 1, 0.7) if pl else []
             who = hit[0] if hit else who
             if got and who and self.my_name and who == self.my_name:
-                self.set_me(got, 'swap text: you took it')
+                self.set_me(got, 'swap text: you took it', fresh=True)
                 self.take_pend = None
             elif got and who:
                 self.take_pend = None       # someone else took it
@@ -1450,7 +1540,7 @@ class Run:
                           dynamax_pos=dict(x=S.DMAX_BTN[0], y=S.DMAX_BTN[1]), msg=self.msg, t=self.battle_t)
         st = dict(screen=screen, updated=v['t'], seq=self.seq, run_no=getattr(self, 'run_no', 0), fight_no=self.fight_no, bosses=self.boss_cands(b), boss_type_auto=self.auto_boss_type(),
                   pick=self.pick, battle=battle,
-                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weather=getattr(self, 'weather', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:],
+                  fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weather=getattr(self, 'weather', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:], used=getattr(self, 'used', []),
                              me_down=self.me_down(), down=sorted(self.down)),
                   route=dict(b.get('route') or dict(labels=[]), hearts=self.hearts()), map=b.get('map'), party=self.party(b),
                   encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor')) if screen == 'items' and self.items else b.get('encounter'),
@@ -1534,7 +1624,7 @@ class Run:
 
     def memo(self):
         mv = [m for m in self.moves if m.get('name')] or []
-        return dict(moves=mv, cards=dict(self.cards), me=self.me)
+        return dict(moves=mv, cards=dict(self.cards), me=self.me, cal=getattr(self, 'cal', None))
 
 
 RUN = Run()
@@ -2571,6 +2661,12 @@ def room_set(action, code=None, slot=0, url=None):
         if action == 'new':
             share.create()
             print('Viewer code (site): %s   Console code (other consoles): %s-%s' % (share.code, share.code, share.key), flush=True)
+        try:
+            share.claim()       # one console per player: a slot another console shares is refused here (SlotTaken), before anything is sent
+        except room_mod.SlotTaken:
+            raise
+        except OSError as e:
+            print('room %s: cannot claim the slot yet (%s); will keep trying' % (share.code, e), flush=True)
         share.start()
         SHARE = share
 
@@ -2595,8 +2691,9 @@ def payload():
         v = dict(RUN.view)
         seq = RUN.seq
     s['lair_status'] = dict(LAIR, final=lair_final())
+    s['shown_route'] = getattr(RUN, 'shown', None)
     lf = newest_lair()
-    return dict(state=s, control=ctl, foes=foes, memo=memo, items={}, now=time.time(), seq=seq,
+    return dict(state=s, control=ctl, foes=foes, memo=memo, items={}, now=time.time(), seq=seq, dmg_n=len(getattr(RUN, 'dmg_obs', [])),
                 v2=dict(kind=v['kind'], cursor=v.get('cursor'), maxed=v.get('maxed'), dmax=v.get('dmax'), fps=round(FRAMES.fps, 1), src=FRAMES.src, n=FRAMES.n),
                 lair_img=int(os.path.getmtime(lf)) if lf else None, room=room_status())
 
@@ -2617,6 +2714,10 @@ def start_web():
 
         def do_GET(self):
             p = self.path.split('?')[0]
+            if p == '/api/damage':
+                with RUN.lock:
+                    obs = list(RUN.dmg_obs)
+                return self._send(200, obs)
             if p == '/api/state':
                 self._send(200, payload())
                 return

@@ -64,6 +64,9 @@
   .spr{display:inline-block;flex:none;background-repeat:no-repeat;image-rendering:auto}
   .tc{display:inline-flex;align-items:center;gap:5px;padding:3px 10px 3px 4px;border-radius:999px;font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.4)}
   .tc img{width:18px;height:18px;border-radius:50%}
+  .tc.sm{padding:1px 7px 1px 2px;font-size:11px;gap:3px;vertical-align:middle}.tc.sm img{width:14px;height:14px}
+  .mate .what .tc{margin-left:4px}
+  #dmgChk{margin-top:8px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mon{display:flex;align-items:center;gap:14px}
   .mon .nm{font-size:26px;font-weight:800;line-height:1.1}
   .mon .sub{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
@@ -196,7 +199,7 @@
   <main>
     <div class="col">
       <section class="panel now"><h3>Right now <span class="tag" id="nowTag"></span></h3><div id="now" style="height:calc(100% - 30px)"></div></section>
-      <section class="panel" style="flex:none"><h3>Team <span class="tag dim" id="teamTag"></span></h3><div class="team" id="team"></div></section>
+      <section class="panel" style="flex:none"><h3>Team <span class="tag dim" id="teamTag"></span></h3><div class="team" id="team"></div><div id="dmgChk" class="dim"></div></section>
     </div>
     <div class="col">
       <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
@@ -249,7 +252,7 @@ function spr(id, size, shiny, female) {
   if (ix == null) return `<span class="spr" style="width:${size}px;height:${size}px"></span>`;
   return `<span class="spr" style="width:${size}px;height:${size}px;background-image:url(${shiny ? 'sprites-shiny.webp' : 'sprites-regular.webp'});background-size:${size * atlas.cols}px ${size * atlas.rows}px;background-position:${-(ix % atlas.cols) * size}px ${-Math.floor(ix / atlas.cols) * size}px"></span>`;
 }
-const tchip = (t) => !t ? `<span class="tc" style="background:#555">?</span>` : `<span class="tc" style="background:${TCOL[t] || '#555'}"><img src="types/${t}.png" alt="">${t}</span>`;
+const tchip = (t, sm) => !t ? `<span class="tc${sm ? ' sm' : ''}" style="background:#555">?</span>` : `<span class="tc${sm ? ' sm' : ''}" style="background:${TCOL[t] || '#555'}"><img src="types/${t}.png" alt="">${t}</span>`;
 const monBlock = (id, size, extra) => { const m = MON[id]; return `<div class="mon">${spr(id, size, false)}<div><div class="nm">${esc(fullName(m))}</div><div class="sub">${m ? m.types.map(tchip).join('') : ''}</div>${extra || ''}</div></div>`; };
 const hpBar = (f) => f == null ? '' : `<div class="hp"><i style="width:${Math.max(0, Math.min(1, f)) * 100}%;background:${f > 0.5 ? '#22e06b' : f > 0.2 ? '#f2c14e' : '#ff4d6d'}"></i></div>`;
 function setHTML(el, h) { if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; } }
@@ -391,7 +394,7 @@ function drawTeam(s) {
     else if (tm && tm.swap && tm.swap.who && (i === 0 ? tm.swap.who.me : tm.swap.who.name === k.name) && (s.screen === 'swap' || s.screen === 'catch')) adv = 'take ' + tm.swap.name;
     const hpf = party[i] && party[i].hp;
     return `<div class="mate ${i === 0 ? 'me' : ''}">${spr(mon, 64)}<div style="min-width:0;flex:1"><div style="display:flex;align-items:center;gap:8px"><span class="who">${esc(k.name || (i === 0 ? 'You' : 'Player ' + (i + 1)))}</span><span class="kind ${k.kind}">${k.kind === 'me' ? 'YOU' : k.kind === 'human' ? 'REAL' : 'CPU'}</span></div>` +
-      `<div class="what">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div></div>`;
+      `<div class="what">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}${mon && MON[mon] ? MON[mon].types.map((t) => tchip(t, true)).join('') : ''}</div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div></div>`;
   }).join('');
   setHTML($('team'), h);
   setHTML($('teamTag'), players.length ? `${kinds.filter((k) => k.kind === 'human').length} real teammate(s)` : 'names come from the draft');
@@ -563,7 +566,7 @@ function renderRoom() {
   $('roomOff').style.display = r ? 'none' : 'block'; $('roomOn').style.display = r ? 'block' : 'none';
   $('roomBtn').textContent = r ? 'Room ' + r.code : 'Room';
   $('roomBtn').classList.toggle('on', !!(r && r.ok));
-  if (r) { $('roomShow').textContent = r.code; $('roomKey').textContent = r.console_code; $('roomMsg').textContent = r.ok === false ? 'Cannot reach the server (' + (r.error || '') + '); trying again.' : r.ok ? 'Sharing as player ' + (r.slot + 1) + '.' : 'Connecting…'; }
+  if (r) { $('roomShow').textContent = r.code; $('roomKey').textContent = r.console_code; $('roomMsg').textContent = r.stopped ? 'Stopped: ' + (r.error || 'not sharing') + '. Leave the room, then join again with a free player number.' : r.ok === false ? 'Cannot reach the server (' + (r.error || '') + '); trying again.' : r.ok ? 'Sharing as player ' + (r.slot + 1) + '.' : 'Connecting…'; }
 }
 function render() {
   renderRoom();
@@ -587,7 +590,29 @@ function render() {
     if (ROUTE_LOCK && ROUTE_LOCK.row === mapRes.row && ROUTE_LOCK.pins === pins && now - ROUTE_LOCK.t < 90000) { mapRes.path = ROUTE_LOCK.path; ROUTE_LOCK.t = now; }
     else ROUTE_LOCK = { row: mapRes.row, pins, path: mapRes.path.slice(), t: now };
   }
-  drawNow(s); drawTeam(s); drawMap(s); drawSide(s);
+  // the room's site shows this same route (with its lock), not one it works out again (Garrett, Dec 16: they differed)
+  const shown = mapRes && mapRes.ok && mapRes.source === 'map' ? { row: mapRes.row, path: mapRes.path, chosen: mapRes.chosen || null } : null;
+  const sk = JSON.stringify(shown);
+  if (sk !== SHOWN_SENT) { SHOWN_SENT = sk; post({ shown }); }
+  drawNow(s); drawTeam(s); drawMap(s); drawSide(s); drawDamage();
+}
+let SHOWN_SENT = null;
+
+// ---- damage check: what each hit took off the foe's bar against what the calc expected (diag/damage_obs.jsonl, all runs) ----
+let DMG = null, DMG_N = -1, CAL_SENT = null;
+async function drawDamage() {
+  if (!j || !data) return;
+  if (j.dmg_n !== DMG_N) {
+    DMG_N = j.dmg_n;
+    try { DMG = damageCheck(await (await fetch('/api/damage')).json(), data); } catch (e) { DMG = null; }
+    const cal = DMG && DMG.used ? DMG.factors : null, ck = JSON.stringify(cal);
+    if (ck !== CAL_SENT) { CAL_SENT = ck; post({ cal }); }
+  }
+  if (!DMG || !DMG.rows.length) { setHTML($('dmgChk'), 'Damage check: no hits measured yet.'); return; }
+  const pc = (x) => Math.round(x * 100) + '%', fx = (f, n) => n >= 5 ? '×' + f.toFixed(2) + ' (' + n + ' hits)' : n + ' hit' + (n === 1 ? '' : 's') + ', need 5';
+  const last = DMG.rows[DMG.rows.length - 1];
+  const tip = DMG.rows.slice(-12).reverse().map((r) => `${r.who}: ${r.move} on ${MON[r.foe] ? MON[r.foe].name : r.foe}: projected ${pc(r.predicted)}, actual ${pc(r.actual)}${r.skip ? ' (not counted: ' + r.skip + ')' : ''}`).join('\n');
+  setHTML($('dmgChk'), `<span title="${esc(tip)}">Damage check · normal ${fx(DMG.factors.normal, DMG.counts.normal)} · Max ${fx(DMG.factors.max, DMG.counts.max)} · last: ${esc(last.move)} projected ${pc(last.predicted)}, actual ${pc(last.actual)}${last.skip ? ' (' + esc(last.skip) + ')' : ''}</span>`);
 }
 
 document.addEventListener('click', (e) => {
