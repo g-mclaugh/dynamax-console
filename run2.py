@@ -600,8 +600,15 @@ class Run:
             self.phase = ph
         if kind in ('swap', 'caught', 'boss_list', 'catch'):
             self.fresh = True     # these only come between fights; the map and the draft count once they have stayed up (frame())
-        if kind in ('cmd_menu', 'move_menu') and self.fresh:
+        if kind in ('map', 'pick'):
+            self.seen_map = True
+        if kind in ('cmd_menu', 'move_menu') and self.fresh and self.fight_no and not self.next_foe and not getattr(self, 'seen_map', False):
+            # Dec 18 run: a menu-like flash straight after catching Crawdaunt (no map, no foe intro in between) started a phantom
+            # fight 2, so every later fight was one too high (Linoone = 3, Coalossal = 4 = "boss"). The next fight needs the map first.
+            event('fight_ignored', fight=self.fight_no, why='menu before the map or a foe intro')
+        elif kind in ('cmd_menu', 'move_menu') and self.fresh:
             self.fresh = False
+            self.seen_map = False
             self.fight_no = min(4, self.fight_no + 1)
             self.turn, self.in_cmd, self.foe, self.log = 0, False, self.next_foe, []
             self.revive_all()       # everyone starts a fight on their feet, a fainted Pokemon at full HP
