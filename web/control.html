@@ -116,7 +116,7 @@
   .sc{text-align:right;font-weight:900;font-size:22px}
   .rows.fight .row{grid-template-columns:1fr 150px 96px}
   .sc.dmg{line-height:1}.sc.dmg .u{font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.04em;margin-top:3px}
-  #now.tight .row.swp:not(.best) .t,#now.tighter .row.swp .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#now.tighter ul.why{display:none}.row.swp>div:first-child{min-width:0}#now{overflow-y:auto;scrollbar-width:thin}
+  #now{overflow-y:auto;scrollbar-width:thin}
   .why{margin-top:10px;font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .legend{font-size:13px;margin:-4px 0 6px}
   .cards{display:flex;flex-direction:column;gap:12px}
@@ -385,9 +385,11 @@ const modChips = (cs) => (cs || []).map((c) => `<span class="mc ${c.good === tru
 // (the recommended move keeps its own first), so the move list and the Dynamax note stay whole
 function fitNow() {
   const n = $('now'), over = () => n.scrollHeight > n.clientHeight + 1;
-  n.classList.remove('tight', 'tighter');
+  n.classList.remove('tight', 'tighter'); n.style.zoom = '';
   if (over()) n.classList.add('tight');
   if (over()) n.classList.add('tighter');
+  // still too tall: scale the whole card down (never below 60%) instead of cutting text off
+  for (let z = 0.95; over() && z >= 0.6; z -= 0.05) n.style.zoom = z.toFixed(2);
 }
 function fightCard(id, hp, side, cls, fight, mods) {
   const m = MON[id];
