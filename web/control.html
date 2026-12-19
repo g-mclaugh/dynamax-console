@@ -89,6 +89,12 @@
   .oc span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
   .oc.me{border-color:#6a3a8f}.oc.foe{border-color:#7a2a48;background:rgba(255,61,127,.12)}.oc.down{opacity:.4}
   .oc b{flex:none;color:var(--pink);font-size:12px}
+  .oc.dm{border-color:#ff2d55;background:rgba(255,45,85,.22);box-shadow:0 0 10px rgba(255,45,85,.55)}
+  .oc.dm.dd{border-color:#8a5cff;background:rgba(138,92,255,.22);box-shadow:none}
+  .oc .dmb{font-size:11px;font-weight:900;color:#fff;background:#ff2d55;border-radius:999px;padding:0 5px;line-height:15px;flex:none}
+  .oc.dd .dmb{background:#8a5cff}
+  .dmbanner{margin:0 0 8px;padding:8px 14px;border-radius:12px;font-weight:900;font-size:20px;letter-spacing:.03em;background:linear-gradient(90deg,#ff2d55,#b26bff);color:#fff;box-shadow:0 0 22px rgba(255,45,85,.45)}
+  .dmbanner.hold{background:#2a2f45;color:#ffd98a;border:1px solid #6b5a2a;box-shadow:none}
   .order .ar{color:var(--dim);flex:none}
   .fc.foe{border-color:#5a2140;background:linear-gradient(180deg,rgba(255,61,127,.12),var(--panel2))}
   .fc .side{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--dim);display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
@@ -298,7 +304,10 @@ function drawNow(s) {
       const tn = (s.fight && s.fight.turn) || 0, tturn = !tn ? 'starting' : s.fight.choosing ? `<span class="${tn >= 8 ? 'bad' : 'good'}">choose turn ${tn}/10</span>` : `turn ${tn}/10 playing`;
       tag = `Fight ${s.fight_no || '?'} · ${tturn}` + (s.fight && s.fight.weak ? ' · <span class="bad">acts twice</span>' : '');
       let fs = null; try { fs = fightState(s, ctl, data); } catch (e) { console.warn(e); }
-      const vs = `<div class="vs">${fightCard(b.me || ctl.me, s.fight && s.fight.me_down ? 0 : b.hp != null && b.hpmax ? b.hp / b.hpmax : null, 'YOU', '', 0, fs && fs.me)}<div class="x">VS</div>${fightCard(b.foe, b.foe_hp, 'FOE', 'foe', s.fight_no, fs && fs.foe)}</div>` + orderLine(fs);
+      const dw = (() => { try { return dynWho(s, ctl, ft); } catch (e) { return null; } })();
+      if (dw && fs) for (const o of fs.order) if (!o.foe && (dw.me ? o.me : dw.name && !o.me && nrm(o.name) === nrm(dw.name))) o.dmax = dw.state;
+      const dwBanner = !dw ? '' : dw.state === 'advised' ? `<div class="dmbanner">⚡ ${dw.me ? 'YOU should Dynamax' + (dw.soon ? ' next turn' : ' now') : esc(dw.name) + ' should Dynamax'}</div>` : dw.state === 'none' ? `<div class="dmbanner hold">${esc(dw.why)}</div>` : '';
+      const vs = `<div class="vs">${fightCard(b.me || ctl.me, s.fight && s.fight.me_down ? 0 : b.hp != null && b.hpmax ? b.hp / b.hpmax : null, 'YOU', '', 0, fs && fs.me)}<div class="x">VS</div>${fightCard(b.foe, b.foe_hp, 'FOE', 'foe', s.fight_no, fs && fs.foe)}</div>` + dwBanner + orderLine(fs);
       if (ft.ok && ft.cheer) {
         h = vs + `<div class="hero" style="font-size:34px;margin:0">📣 Cheer</div><div class="dim" style="margin-top:10px;font-size:18px">${esc(ft.notes[0])}</div>`;
       } else if (ft.ok) {
@@ -402,7 +411,7 @@ function fightCard(id, hp, side, cls, fight, mods) {
 // projected turn order (Speed, stages, paralysis, Tailwind, Trick Room), then what is up on the field
 function orderLine(fs) {
   if (!fs || !fs.order.length) return '';
-  const oc = (o) => `<span class="oc ${o.me ? 'me' : ''} ${o.foe ? 'foe' : ''} ${o.down ? 'down' : ''}" title="${esc(o.name)}${o.spe != null ? ' · Speed ' + o.spe : ''}${o.why && o.why.length ? ' (' + esc(o.why.join(', ')) + ')' : ''}${o.down ? ' · fainted' : ''}">${spr(o.mon, 24, false)}<span>${esc(o.me ? 'You' : o.name)}</span>${o.twice ? '<b>×2</b>' : ''}</span>`;
+  const oc = (o) => `<span class="oc ${o.me ? 'me' : ''} ${o.foe ? 'foe' : ''} ${o.down ? 'down' : ''} ${o.dmax ? 'dm' + (o.dmax === 'advised' ? '' : ' dd') : ''}" title="${esc(o.name)}${o.spe != null ? ' · Speed ' + o.spe : ''}${o.why && o.why.length ? ' (' + esc(o.why.join(', ')) + ')' : ''}${o.down ? ' · fainted' : ''}">${spr(o.mon, 24, false)}<span>${esc(o.me ? 'You' : o.name)}</span>${o.dmax ? `<span class="dmb" title="${o.dmax === 'advised' ? 'should Dynamax' : o.dmax === 'active' ? 'Dynamaxed' : 'Dynamaxed earlier this fight'}">${o.dmax === 'advised' ? '⚡ DMAX' : '⚡'}</span>` : ''}${o.twice ? '<b>×2</b>' : ''}</span>`;
   const tw = fs.order.find((o) => o.twice);
   return `<div class="order" title="By Speed: priority moves and ties can change it${tw ? '. It acts twice: its second move comes later in the turn, sometimes right after the first, sometimes last' : ''}"><span class="lab">${fs.trickRoom ? 'Order (Trick Room)' : 'Turn order'}</span>${fs.order.map(oc).join('<span class="ar">›</span>')}</div>` +
     (fs.field.length ? `<div class="order"><span class="lab">Field</span>${modChips(fs.field)}</div>` : '');

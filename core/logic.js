@@ -606,6 +606,22 @@ function computeFight(s, ctl, data, memo) {
   });
   return res;
 }
+// Who should Dynamax this fight, for everyone to see until it happens. One Dynamax per fight (the energy is shared), so this is
+// "advised" (a name, until someone does it), "active" (they did: me_active or a teammate's Max Move), "over" (their three turns
+// ended) or "none" (hold it for the boss / finish the foe). Names are the team names the turn order uses; `me` marks you.
+function dynWho(s, ctl, ft) {
+  const f = s.fight || {}, d = f.dynamax || {};
+  if (d.me_active || (ft && ft.maxed)) return { state: 'active', me: true };
+  if (d.mate) return { state: 'active', name: d.mate };
+  if (d.mate_over) return { state: 'over', name: d.mate_over };
+  if (d.used) return { state: 'over', me: true };
+  if (!ft || !ft.ok || ft.cheer) return null;
+  const call = ft.dyn && ft.dyn.call;
+  if (call === 'pass' && ft.dmaxBy) return { state: 'advised', name: ft.dmaxBy.name, mon: ft.dmaxBy.mon };
+  if ((call === 'now' || call === 'first') && d.ready === true) return { state: 'advised', me: true, soon: call === 'first' };
+  if (call === 'hold' || call === 'skip') return { state: 'none', why: call === 'hold' ? 'Hold the Dynamax for the boss' : 'No Dynamax: finish it' };
+  return null;
+}
 // the route the map advice last chose: swaps and trades are judged against the next fight on it, not just the boss
 let LAST_ROUTE = null;
 function nextOnRoute(n) {
@@ -757,4 +773,4 @@ function computeScientist(s, ctl, data) {
     better: Math.round(x.better * 100), verdict: x.better >= 0.6 ? 'take' : x.better >= 0.45 ? 'maybe' : 'pass' }));
   return res;
 }
-if (typeof module !== 'undefined') module.exports = { fightState, chipHelp, compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf, ranksOf, gradeOf, damageCheck };
+if (typeof module !== 'undefined') module.exports = { dynWho, fightState, chipHelp, compute, computePick, computeFight, computeItems, computeSwap, computeScientist, computeTeam, kindsOf, ranksOf, gradeOf, damageCheck };
