@@ -342,8 +342,9 @@ def _has_label(nd, boxes):
     return any(cy - 30 <= ly <= cy + 220 and abs(lx - (cx + 45)) <= 230 for lx, ly in boxes)
 
 
-def _build_rows(nodes, lab, sizes):
-    """Fight spots grouped into rows (bottom row first, the boss last) or (None, why)."""
+def _build_rows(nodes, lab, sizes, split=True):
+    """Fight spots grouped into rows (bottom row first, the boss last) or (None, why). With split=False a row that is short of a spot
+    fails instead of cutting one of its clouds in two."""
     nodes.sort(key=lambda c: c['cy'])
     # rows by y gap, top row (boss) first
     rows, cur = [], []
@@ -363,6 +364,8 @@ def _build_rows(nodes, lab, sizes):
                 if small['area'] >= 0.6 * float(np.median([c['area'] for c in r if c is not small])):
                     break
                 r.remove(small)
+            if len(r) < want[ri] and not split:
+                return None, 'short'
             if len(r) < want[ri]:
                 # share the row's spots out by area: run_121837 had 3A+3B as one blob and 3C+3D as another (splitting only the
                 # biggest into three put a made-up spot in the haze and read 3B's type as Poison)
@@ -419,19 +422,32 @@ def analyse(pic, sizes=(2, 4, 4), tol=12, zone=22, fill=()):
     # Dec 15: rows [2, 4, 3, 2, 1]). Retry without the nodes that have no type label below them, then without the smallest nodes.
     boxes = _label_boxes(pic)
     sup = [c for c in nodes if _has_label(c, boxes)]
-    tries = [nodes]
+    # a dim cloud (a Dragon or Fairy spot in the haze, run_154723: its pink broke into 3 pieces of ~1900 px together) falls under the
+    # size cut and the row is one spot short; cutting another cloud in two to fill the row put a made-up spot in the Dragon cloud (the
+    # real one had no lines, so the route could never go through it). A smaller piece that has its own type label is a cloud too.
+    lo = [c for c in _nodes(blob, 1500)[1] if _has_label(c, boxes)]
+    # ...but when one blob is far bigger than the rest of its rows, two clouds ran together (run_193509: a berries-sized piece with a
+    # label nearby would pass for the missing spot), and cutting that blob is the right way to fill the row
+    rest = sorted(nodes, key=lambda c: c['cy'])[1:]
+    big = bool(rest) and max(c['area'] for c in rest) > 1.7 * float(np.median([c['area'] for c in rest]))
+    tries = [(nodes, False)]
     if len(sup) != len(nodes):
-        tries.append(sup)
+        tries.append((sup, False))
+    if len(lo) > len(sup) and not big:
+        tries.append((lo, False))
+    tries.append((nodes, True))
+    if len(sup) != len(nodes):
+        tries.append((sup, True))
     by_area = sorted(nodes, key=lambda c: c['area'])
     for n_drop in (1, 2, 3, 4, 5, 6):
-        tries.append([c for c in nodes if c not in by_area[:n_drop]])
-    rows = None; lab0 = lab
-    for cand in tries:
+        tries.append(([c for c in nodes if c not in by_area[:n_drop]], True))
+    rows = None; lab0 = lab; why0 = 'rows'
+    for cand, split in tries:
         lab = lab0.copy()
-        rows, why = _build_rows([dict(c, labs=list(c['labs'])) for c in cand], lab, sizes)
+        rows, why = _build_rows([dict(c, labs=list(c['labs'])) for c in cand], lab, sizes, split)
         if rows is not None:
             break
-        if cand is nodes:
+        if cand is nodes and split:
             why0 = why
     if rows is None:
         return dict(ok=False, why=why0)
@@ -564,7 +580,57 @@ def analyse(pic, sizes=(2, 4, 4), tol=12, zone=22, fill=()):
             y, x = max(tops)          # the first split going up from the fight
             cross.append(dict(x=int(x), y=int(y), sources=[sid]))
     centers = {(f, k): (nd['cx'] * 1.5, nd['cy'] * 1.5) for f, r in enumerate(rows[:len(sizes)]) for k, nd in enumerate(r)}
-    return dict(ok=True, links=out_links, cross=cross, rows=rows, paths=paths, pix=pix, ms=ms, sk=sk, centers=centers)
+    snapped = None
+    if tuple(sizes) == (2, 4, 4):
+        snapped = snap_layout(out_links, cross, centers)
+        if snapped is None:
+            return dict(ok=False, why='layout %s' % out_links[:2])
+        out_links, cross, snapped = snapped
+    return dict(ok=True, links=out_links, cross=cross, rows=rows, paths=paths, pix=pix, ms=ms, sk=sk, centers=centers, snapped=snapped)
+
+# Every lair seen so far (54 saved maps, Dec 12-19) is one of these three shapes: which fights of the next row each fight of rows 1 and 2
+# leads to, and which fights of row 2 share a crossroads. Anything else is a misread (a missed line, a cloud cut in two), so a read
+# close to one of them is put right, and one far from all of them is not trusted at all.
+LAYOUTS = {
+    'A': dict(links=[[[0, 1], [1, 2, 3]], [[0, 1, 2], [0, 1, 2], [2, 3], [2, 3]]], cross=[[2, 3], [0, 1]]),
+    'B': dict(links=[[[0, 1], [2, 3]], [[0, 1], [1, 2, 3], [1, 2, 3], [1, 2, 3]]], cross=[[1, 2, 3], [0]]),
+    'C': dict(links=[[[0, 1, 2], [2, 3]], [[0, 1], [0, 1], [0, 1], [1, 2, 3]]], cross=[[0, 1, 2], [3]]),
+}
+SNAP_MAX, SNAP_MARGIN = 6, 2
+
+
+def layout_dist(links, name):
+    """How many lines (fight -> next-row fight) differ between a read and one layout."""
+    return sum(len(set(a) ^ set(b)) for ra, rb in zip(links[:2], LAYOUTS[name]['links']) for a, b in zip(ra, rb))
+
+
+def snap_layout(links, cross, centers):
+    """(links, cross, info) with the read put right by the nearest known layout, or None when it is near none of them.
+    info = None when the read already was one (nothing changed), else dict(layout, was, off)."""
+    d = sorted((layout_dist(links, n), n) for n in LAYOUTS)
+    (d0, n0), (d1, _) = d[0], d[1]
+    if d0 > SNAP_MAX or d1 - d0 < SNAP_MARGIN:
+        return None
+    tpl = LAYOUTS[n0]
+    got = {tuple(sorted(tuple(x) for x in c['sources'])): c for c in cross}
+    cx = []
+    for ks in tpl['cross']:
+        srcs = [(1, k) for k in ks]
+        c = got.get(tuple(srcs))
+        if c is None:      # the nearest read crossroads sharing a fight, else between the fights' own clouds
+            c = next((c for c in cross if set(map(tuple, c['sources'])) & set(srcs)), None)
+        if c is not None:
+            cx.append(dict(x=c['x'], y=c['y'], sources=srcs))
+        else:
+            pts = [centers[s_] for s_ in srcs if s_ in centers]
+            top = [centers[(2, k)] for k in range(4) if (2, k) in centers]
+            if not pts or not top:
+                return None
+            cx.append(dict(x=int(sum(p[0] for p in pts) / len(pts) / 1.5), y=int((sum(p[1] for p in pts) / len(pts) + sum(p[1] for p in top) / len(top)) / 3.0), sources=srcs))
+    new = [[list(l) for l in r] for r in tpl['links']] + [[[0]] * 4]
+    cx.sort(key=lambda c: -c['y'])
+    info = None if (d0 == 0 and len(cross) == 2 and sorted(map(lambda c: [tuple(x) for x in c['sources']], cross)) == sorted(c['sources'] for c in cx)) else dict(layout=n0, was=links[:2], off=d0)
+    return (new if info else links), (cx if info else cross), info
 
 
 def place(res, evs):
@@ -695,11 +761,12 @@ def read(st, lib=None):
     for e in pic_events(pic):
         if not any(e[0] == k and abs(e[1] - x) < 20 and abs(e[2] - y) < 20 for k, x, y, _ in evs):
             evs.append(e)
+    evs = clean_events(pic, evs)
     res = analyse(pic, fill=evs)
     if not res['ok']:
         return res
     bs = res['rows'][-1][0]
-    out = dict(ok=True, links=res['links'], cross=res['cross'], events=place(res, evs), raw_events=[(k, int(x), int(y)) for k, x, y, _ in evs],
+    out = dict(ok=True, links=res['links'], cross=res['cross'], snapped=res.get('snapped'), events=place(res, evs), raw_events=[(k, int(x), int(y)) for k, x, y, _ in evs],
                # where each spot's cloud is in the stitched picture (960 wide): [row, path, x, y], the boss as row 3 (to read the type labels)
                spots_xy=[[f, k, round(x), round(y)] for (f, k), (x, y) in sorted(res['centers'].items())] + [[3, 0, round(bs['cx'] * 1.5), round(bs['cy'] * 1.5)]])
     from spots import crops
@@ -709,6 +776,35 @@ def read(st, lib=None):
         for (f, k), c in st.spot_crops.items():
             out['scores'][(f, k)] = lib.scores(c)
     return out
+
+def _coat(pic, x, y):
+    """Near-white pixels around (x, y) (picture scaled 2/3): a scientist's lab coat has ~90-210 of them, a backpacker 0-15."""
+    hsv = cv2.cvtColor(pic[max(0, int(y * 1.5) - 31):int(y * 1.5) + 31, max(0, int(x * 1.5) - 20):int(x * 1.5) + 20], cv2.COLOR_BGR2HSV)
+    return int(((hsv[..., 1] < 60) & (hsv[..., 2] > 170)).sum())
+
+
+def clean_events(pic, evs):
+    """Drop sightings that are not the sprite they say (run_143653: a scientist 'seen' on a type label's white letters, which then
+    showed with the backpacker on one line; a scientist and a backpacker found on one sprite): a scientist needs its white coat, one
+    sitting on a type label is no sprite, and where both kinds claim one place the backpacker template's score decides."""
+    boxes = _label_boxes(pic)
+    out = []
+    for e in evs:
+        k, x, y = e[0], e[1], e[2]
+        if k in ('scientist', 'backpacker') and any(abs(lx - x * 1.5) <= 66 and abs(ly - y * 1.5) <= 16 for lx, ly in boxes):
+            continue
+        if k == 'scientist' and _coat(pic, x, y) < 40:
+            continue
+        out.append(e)
+    keep = []
+    for e in out:
+        twin = next((o for o in out if o is not e and {o[0], e[0]} == {'scientist', 'backpacker'} and abs(o[1] - e[1]) < 25 and abs(o[2] - e[2]) < 25), None)
+        if twin is not None:
+            bp = e if e[0] == 'backpacker' else twin
+            if (_bp_score(pic, bp[1], bp[2]) >= 0.55) != (e[0] == 'backpacker'):
+                continue
+        keep.append(e)
+    return keep
 
 
 _TPL = {}

@@ -662,6 +662,10 @@ function computeItems(s, ctl, data, memo) {
     : adv.adviseItems(me.id, DMX.HP_FRAC[team[0].hp] || 1, offered, plan, null, pp.every((v) => v != null) ? pp : null);
   res.all = !!ctl.allItems;
   res.ok = true; res.rows = r.rows.map((x) => ({ item: x.item, gain: x.gain, text: x.text })); res.best = r.best && r.best.item;
+  // the first Backpacker of the run: nothing is held yet (the advice used to say "nothing beats yours" to a player with no item, Dec 19,
+  // after the route was changed to skip the first Backpacker), so the best offer is taken however small its gain, unless every offer hurts
+  res.first = !ctl.allItems && !(enc && enc.visit > 1);
+  if (res.first && !res.best && r.rows[0] && r.rows[0].gain > -1) res.best = r.rows[0].item;
   return res;
 }
 

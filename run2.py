@@ -489,6 +489,7 @@ class Run:
         self.msg, self.log = '', []
         self.swap = None
         self.items = None       # Backpacker offer: names top to bottom
+        self.item_visits = 0    # Backpacker offers seen this run (each visit lists 5 new items): 0 before the first = no item held yet
         self.my_name = getattr(self, 'my_name', None)   # your name in the game (kept across runs)
         self.twice = False
         self.lobby = getattr(self, 'lobby', None) or dict(mode=None, names=[], reads=0)   # reset when the boss list shows (the lobby follows it)
@@ -1588,6 +1589,7 @@ class Run:
             out.append(next(n for n in bridge.ITEM_NAMES if bridge.norm(n) == hit[0]) if hit else None)
         if any(out) and out != self.items:
             self.items = out
+            self.item_visits = getattr(self, 'item_visits', 0) + 1
             return True
         return False
 
@@ -1678,7 +1680,7 @@ class Run:
                   fight=dict(turn=self.turn, turn_hp=getattr(self, 'turn_hp', {}), choosing=bool(self.in_cmd), dynamax=dict(ready=self.dyn['ready'], me_active=self.dyn['me_active'], mate=self.dyn.get('mate'), turn=(self.turn - self.dyn['start'] + 1) if self.dyn.get('start') is not None else None), foe_status=self.foe_status, terrain=getattr(self, 'terrain', None), weather=getattr(self, 'weather', None), weak=bool(getattr(self, 'twice', False)), log=self.log[-8:], used=getattr(self, 'used', []), mods=self.mods_view(),
                              me_down=self.me_down(), down=sorted(self.down)),
                   route=dict(b.get('route') or dict(labels=[]), hearts=self.hearts()), map=b.get('map'), party=self.party(b),
-                  encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor')) if screen == 'items' and self.items else b.get('encounter'),
+                  encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor'), visit=getattr(self, 'item_visits', 1)) if screen == 'items' and self.items else b.get('encounter'),
                   swap=self.swap, catch=None, sil_checks=self.sil_checks, genders=self.genders, mon_gender=self.mon_gender, lobby=self.lobby, results=self.results,
                   phase='scientist' if screen == 'scientist' else self.phase,
                   taken=[self.chosen.get(str(f)) for f in range(3)], glow=[self.glow.get(str(f)) for f in range(3)])   # (screen was already turned into 'scientist' above: run 10 showed nothing)
@@ -2538,7 +2540,7 @@ def start_bridge():
             else:
                 LAIR.update(ok=bool(res.get('ok')), why='' if res.get('ok') else str(res.get('why') or 'unknown'), t=time.time())
             event('lair', ok=bool(res.get('ok')), why='' if res.get('ok') else str(res.get('why') or 'unknown'), again=again,
-                  breaks=getattr(a[0], 'breaks', None) if a else None, links=res.get('links'),
+                  breaks=getattr(a[0], 'breaks', None) if a else None, links=res.get('links'), snapped=res.get('snapped'),
                   fed=getattr(a[0], 'fed', None), kept=len(getattr(a[0], 'kept', []) or []), odo_only=getattr(a[0], 'odo_only', None),
                   # stage times (s after the map first showed): the scroll's last keyframe, the end of this read
                   scroll_s=round(a[0].t_last - a[0].t_first, 1) if a and getattr(a[0], 't_first', None) else None,

@@ -335,11 +335,11 @@ function drawNow(s) {
             `<div class="t">${(() => { const r = ranksOf(s, ctl, p.id); return r ? `${p.me ? 'your' : 'their'} ${esc(p.mon)}: ${esc(r.runGrade).toLowerCase()} this run (${standing(r.run)}), ${esc(r.generalGrade).toLowerCase()} in general · ` : ''; })()}${esc((p.why || []).join(' · ') || '')}</div></div><div class="verdict v${p.word.replace(/ /g, '')}">${esc(p.word)}</div></div>`).join('') + '</div>';
       } else h = waiting(sw.why);
     } else if (scr === 'items' && s.encounter && s.encounter.offer) {
-      const it = computeItems(Object.assign({}, s, { encounter: { offer: s.encounter.offer.filter(Boolean) } }), ctl, data, j.memo);
+      const it = computeItems(Object.assign({}, s, { encounter: { offer: s.encounter.offer.filter(Boolean), visit: s.encounter.visit } }), ctl, data, j.memo);
       tag = 'Backpacker';
       if (it.ok) {
         const mx = Math.max(1, ...it.rows.map((r) => r.gain));
-        h = `<div class="hero">${esc(it.best ? 'Take ' + it.best : 'Quit: nothing beats yours')}</div><div style="height:16px"></div><div class="rows">` +
+        h = `<div class="hero">${esc(it.best ? 'Take ' + it.best : it.first ? 'Nothing here helps: skip it' : 'Quit: nothing beats your item')}</div>${it.first ? '<div class="dim" style="font-size:18px">You have no item yet.</div>' : ''}<div style="height:16px"></div><div class="rows">` +
           it.rows.map((r) => `<div class="row ${r.item === it.best ? 'best' : ''}"><div><div class="n">${esc(r.item)}</div><div class="t">${esc(r.text || '')}</div></div><div class="bar"><i style="width:${Math.max(0, r.gain / mx * 100)}%"></i></div><div class="sc">${r.gain >= 1 ? '+' + Math.round(r.gain) : '–'}</div></div>`).join('') + '</div>';
       } else h = waiting(it.why);
     } else if (scr === 'scientist') {
