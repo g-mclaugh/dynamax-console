@@ -199,13 +199,14 @@ def commit():
     steps = [['git', 'add', '--', 'bridge/silhouettes', 'README.md'],
              ['git', 'commit', '-m', 'Library: add reviewed silhouettes from the queue (%s)' % time.strftime('%Y-%m-%d')]]
     if not A.no_push:
+        steps.append(['git', 'pull', '--rebase', '--autostash', 'origin', 'main'])   # main may have moved since the last update
         steps.append(['git', 'push', 'origin', 'HEAD:main'])
     for s in steps:
         ok, out = run(s)
         logs.append(out)
         if not ok:
-            if s[1] == 'push':
-                logs.append('(committed here, but the push failed: if main moved on GitHub, run update.bat or "git pull --rebase", then review.bat again)')
+            if s[1] in ('push', 'pull'):
+                logs.append('(committed here, but it did not reach GitHub: if the pull hit a conflict, run "git rebase --abort" or fix it, or run update.bat, then review.bat again)')
             return dict(ok=False, log='\n\n'.join(logs))
     return dict(ok=True, log='\n\n'.join(logs), pushed=not A.no_push)
 
