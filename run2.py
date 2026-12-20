@@ -3043,7 +3043,12 @@ def start_web():
     srv = Server((A.web_host, A.web_port), H)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print(f'Control:  http://localhost:{A.web_port}/          (phone: http://<this PC>:{A.web_port}/)')
+    print('')
+    print('=' * 60)
+    print(f'  Console is ready. Open it in your browser:  http://localhost:{A.web_port}/')
+    print(f'  (phone on the same Wi-Fi: http://<this PC>:{A.web_port}/)')
+    print('=' * 60)
+    print('')
 
 
 FRAMES = None

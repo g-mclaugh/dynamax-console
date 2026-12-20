@@ -6,6 +6,5 @@ if not exist .venv\Scripts\python.exe (
   pause
   exit /b 1
 )
-start "" http://localhost:8766/
 .venv\Scripts\python run2.py %*
 pause

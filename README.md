@@ -61,8 +61,8 @@ what the console needs (a few minutes, about 300 MB). When it says *Setup done*,
 ## Every time you play
 
 1. Open OBS and click **Start Virtual Camera**.
-2. Double-click **`start.bat`**. A black window opens (leave it open: that is the console running) and your browser opens
-   **<http://localhost:8766/>**.
+2. Double-click **`start.bat`**. A black window opens (leave it open: that is the console running). When it prints
+   "Console is ready", open **<http://localhost:8766/>** in your browser (Ctrl+click the link).
 3. Play. The page follows the game by itself: the boss list, the draft, the map, every fight.
 
 **On your phone**: open `http://<your PC's address>:8766/` on the same Wi-Fi (find the address with `ipconfig` in a Command Prompt,
