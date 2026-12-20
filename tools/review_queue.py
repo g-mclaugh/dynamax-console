@@ -180,8 +180,8 @@ def finish(decisions):
         s_ok, out = tool('fetch_silhouettes.py', '--done', *fetch_args(), env_token=True)
         logs.append(out if s_ok else out + '\n(the import worked; the queue on the server still lists these. Run review.bat again later.)')
         logs.append(tool('silhouette_progress.py')[1])
-        out = tool('import_silhouettes.py', '--check')[1].splitlines()
-        logs.append('\n'.join(out[:2]) + '   (how often the library names its own silhouettes right)')
+        # (no leave-one-out --check here: it names every picture against the rest, so it got slower with each import, ~2 minutes;
+        #  run  python tools/import_silhouettes.py --check  by hand when you want that number)
     kept = sum(1 for v in decisions.values() if v)
     head = ('<h2 class="ok">Imported</h2><p>%d kept, %d rejected. The reviewed zips are off the server queue and the README progress '
             'table is refreshed.</p>' % (kept, len(decisions) - kept)) if ok else \
@@ -189,6 +189,22 @@ def finish(decisions):
     ch = library_changes()
     body = head + (COMMIT_UI if ok and ch else '') + '<pre>%s</pre>' % html.escape('\n\n'.join(logs))
     return dict(ok=ok, html=body)
+
+
+def rebase_readme_only():
+    ok, out = run(['git', 'diff', '--name-only', '--diff-filter=U'])
+    return ok and out.split() and all(l.strip() in ('README.md',) for l in out.splitlines() if l.strip() and not l.startswith('$'))
+
+
+def fix_readme_conflict():
+    logs = []
+    for cmd in (['git', 'checkout', '--ours', 'README.md'], [sys.executable, os.path.join(HERE, 'silhouette_progress.py')],
+                ['git', 'add', 'README.md'], ['git', '-c', 'core.editor=true', 'rebase', '--continue']):
+        ok, out = run(cmd)
+        logs.append(out)
+        if not ok:
+            return False, '\n'.join(logs)
+    return True, '\n'.join(logs)
 
 
 def commit():
@@ -204,6 +220,10 @@ def commit():
     for s in steps:
         ok, out = run(s)
         logs.append(out)
+        if not ok and s[1] == 'pull' and rebase_readme_only():
+            # only the README's progress table differs (main's was refreshed too): it is generated, so rebuild it on the new base
+            ok, out = fix_readme_conflict()
+            logs.append(out)
         if not ok:
             if s[1] in ('push', 'pull'):
                 logs.append('(committed here, but it did not reach GitHub: if the pull hit a conflict, run "git rebase --abort" or fix it, or run update.bat, then review.bat again)')
