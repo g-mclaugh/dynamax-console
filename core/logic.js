@@ -45,9 +45,9 @@ function buildStages(s, ctl) {
     g = g.filter((x) => { const ids = DMX_NAMES[lc(x.name)] || []; return !o.type || !ids.length || ids.some((id) => { const mm = advisor && advisor.mon(id); return !mm || mm.types.map(lc).includes(o.type); }); });
     if (!g.length) return;
     const top = g[0], second = g[1];
-    // only declare a species on the route when the library holds a silhouette of every rental of this type and the match is near certain
+    // only declare a species on the route when the library holds a silhouette of every rental of this type and the match is very likely right (>= 0.92 with a 0.06 lead: 97% right in leave-one-out on the library, 0.95 was 100% but named only 1 spot in 10)
     // (a wrong species steers the route); lower guesses still show in the silhouette list and battle log
-    if (L.cover && L.cover[o.type] && top.score >= 0.95 && (!second || top.score - second.score >= 0.06)) {
+    if (L.cover && L.cover[o.type] && top.score >= 0.92 && (!second || top.score - second.score >= 0.06)) {
       const m = (DMX_NAMES[lc(top.name)] || []).find((id) => { const mm = advisor && advisor.mon(id); return !o.type || !mm || mm.types.map(lc).includes(o.type); });
       if (m) { o.mon = m; o.monGuess = top.name; }
     }
