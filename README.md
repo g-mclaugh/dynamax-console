@@ -94,14 +94,14 @@ To stop, close the black window (or press Ctrl+C in it).
 The console learns what each Pokémon looks like on the map. These are the ones it has (the console's **Silhouettes progress** panel shows the same, including what your own PC has learnt):
 
 <!-- silhouette-progress:start -->
-**193 of 226 Pokémon have at least one silhouette (85%)**, 619 pictures in all. Without one the console can only guess that Pokémon from its type.
+**193 of 226 Pokémon have at least one silhouette (85%)**, 664 pictures in all. Without one the console can only guess that Pokémon from its type.
 
 | Pictures | Pokémon | |
 |---|---|---|
 | none | 33 | needed most |
-| 1-2 | 86 | one more would help |
-| 3-5 | 82 | fine |
-| 6+ | 25 | plenty |
+| 1-2 | 79 | one more would help |
+| 3-5 | 83 | fine |
+| 6+ | 31 | plenty |
 
 <details><summary>Missing (33)</summary>
 
@@ -109,9 +109,9 @@ Alcremie, Bellossom, Boldore, Butterfree, Charmeleon, Cinccino, Clefairy, Comfey
 
 </details>
 
-<details><summary>Only 1-2 pictures (86)</summary>
+<details><summary>Only 1-2 pictures (79)</summary>
 
-Alolan Persian (1), Alolan Raichu (1), Alolan Sandslash (1), Audino (1), Azumarill (1), Boltund (1), Bouffalant (1), Bronzong (1), Cherrim (1), Claydol (1), Ditto (1), Dragonair (1), Drednaw (1), Dugtrio (1), Duraludon (1), Durant (1), Falinks (1), Fraxure (1), Frosmoth (1), Haunter (1), Hitmonchan (1), Hitmontop (1), Lairon (1), Lampent (1), Lickitung (1), Lilligant (1), Lopunny (1), Lycanroc (1), Mantine (1), Marowak (1), Miltank (1), Mr. Mime (1), Munchlax (1), Ninjask (1), Octillery (1), Palossand (1), Quagsire (1), Relicanth (1), Ribombee (1), Salazzle (1), Seismitoad (1), Tentacruel (1), Trevenant (1), Wartortle (1), Alolan Dugtrio (2), Alolan Marowak (2), Altaria (2), Aurorus (2), Barbaracle (2), Barraskewda (2), Beheeyem (2), Combusken (2), Cradily (2), Crawdaunt (2), Cryogonal (2), Doublade (2), Dunsparce (2), Eldegoss (2), Exeggutor (2), Exploud (2), Flygon (2), Garbodor (2), Heliolisk (2), Hitmonlee (2), Indeedee (2), Jolteon (2), Jynx (2), Klang (2), Magneton (2), Mudsdale (2), Musharna (2), Obstagoon (2), Perrserker (2), Piloswine (2), Pincurchin (2), Politoed (2), Qwilfish (2), Rotom (2), Sandaconda (2), Skarmory (2), Skuntank (2), Tauros (2), Torkoal (2), Tsareena (2), Tyrantrum (2), Xatu (2)
+Alolan Persian (1), Alolan Raichu (1), Alolan Sandslash (1), Audino (1), Azumarill (1), Boltund (1), Bouffalant (1), Bronzong (1), Cherrim (1), Ditto (1), Dragonair (1), Drednaw (1), Dugtrio (1), Duraludon (1), Durant (1), Fraxure (1), Frosmoth (1), Haunter (1), Hitmonchan (1), Hitmontop (1), Lairon (1), Lampent (1), Lickitung (1), Lilligant (1), Lopunny (1), Mantine (1), Marowak (1), Miltank (1), Mr. Mime (1), Munchlax (1), Ninjask (1), Octillery (1), Palossand (1), Quagsire (1), Relicanth (1), Ribombee (1), Salazzle (1), Seismitoad (1), Tentacruel (1), Trevenant (1), Wartortle (1), Alolan Marowak (2), Altaria (2), Aurorus (2), Barraskewda (2), Beheeyem (2), Claydol (2), Combusken (2), Cradily (2), Crawdaunt (2), Doublade (2), Dunsparce (2), Eldegoss (2), Exeggutor (2), Exploud (2), Falinks (2), Flygon (2), Garbodor (2), Heliolisk (2), Hitmonlee (2), Jolteon (2), Jynx (2), Klang (2), Lycanroc (2), Magneton (2), Musharna (2), Obstagoon (2), Perrserker (2), Piloswine (2), Pincurchin (2), Politoed (2), Qwilfish (2), Rotom (2), Sandaconda (2), Skarmory (2), Skuntank (2), Tauros (2), Torkoal (2), Tsareena (2)
 
 </details>
 
