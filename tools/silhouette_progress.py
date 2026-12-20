@@ -34,6 +34,12 @@ def block():
            '| 3-5 | %d | fine |' % s['some'],
            '| 6+ | %d | plenty |' % s['plenty'],
            '']
+    out += ['**By type** (the lair only names a predicted Pokémon once every Pokémon of that type has a silhouette):', '',
+            '| Type | With silhouette | Still missing |', '|---|---|---|']
+    for e in p['types']:
+        out.append('| %s | %d / %d %s | %s |' % (e['type'].capitalize(), e['covered'], e['total'], '✅' if e['complete'] else '',
+                                                 ', '.join(e['missing']) if e['missing'] else '-'))
+    out.append('')
     for t, title in (('none', 'Missing'), ('few', 'Only 1-2 pictures')):
         if s[t]:
             out += ['<details><summary>%s (%d)</summary>' % (title, s[t]), '', names(t), '', '</details>', '']

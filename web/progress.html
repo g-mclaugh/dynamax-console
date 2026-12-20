@@ -9,17 +9,20 @@ h1{font-size:22px;margin:0 0 4px}.dim{color:#9a9aa8}.tiles{display:flex;gap:10px
 input{background:#23232c;color:#eee;border:1px solid #444;border-radius:6px;padding:6px 10px;font-size:15px;width:240px}
 .row{display:flex;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid #26262f}.row .nm{width:200px}.row .ty{width:150px;color:#9a9aa8;font-size:13px}
 .row .n{width:30px;text-align:right;font-weight:700}.row .b{flex:1;height:8px;background:#23232c;border-radius:4px;overflow:hidden;max-width:300px}.row .b i{display:block;height:100%}
+.ty2{display:flex;align-items:center;gap:10px;padding:4px 6px;border-bottom:1px solid #26262f;cursor:pointer;border-radius:6px}.ty2.on{background:#23232c}.ty2 .nm{width:90px;text-transform:capitalize}.ty2 .b{width:160px;height:8px;background:#23232c;border-radius:4px;overflow:hidden}.ty2 .b i{display:block;height:100%}.ty2 .m{color:#9a9aa8;font-size:13px;flex:1}
 .row .l{color:#9a9aa8;font-size:13px}
 </style>
 <h1>Silhouette progress</h1><div class="dim" id="sub">loading...</div>
 <div class="bar"><i id="fill" style="width:0"></i></div>
 <div class="tiles" id="tiles"></div>
+<h2 style="font-size:17px;margin:18px 0 4px">By type</h2><div class="dim" style="font-size:13px">The lair only names a predicted Pokémon once every Pokémon of that type has a silhouette. Tap a type to filter the list.</div>
+<div id="types"></div>
 <input id="q" placeholder="Search a Pokémon or type"> <span class="dim" id="cnt"></span>
 <div id="list"></div>
 <script>
 const TIERS=[['none','None','0'],['few','Few','1-2'],['some','Some','3-5'],['plenty','Plenty','6+']];
 const COL={none:'#e5604f',few:'#e8a33d',some:'#8fd0a0',plenty:'#5fd38d'};
-let D=null,sel='all';
+let D=null,sel='all',tsel=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function draw(){
   const s=D.summary,q=$q.value.trim().toLowerCase();
@@ -27,13 +30,15 @@ function draw(){
   $fill.style.width=(100*s.covered/s.total)+'%';
   $tiles.innerHTML=`<div class="tile ${sel==='all'?'on':''}" data-t="all"><b>${s.total}</b>all</div>`+
     TIERS.map(([k,l,r])=>`<div class="tile ${k} ${sel===k?'on':''}" data-t="${k}"><b>${s[k]}</b>${l} (${r})</div>`).join('');
-  const rows=D.rows.filter(r=>(sel==='all'||r.tier===sel)&&(!q||r.name.toLowerCase().includes(q)||r.types.join(' ').includes(q)));
+  const rows=D.rows.filter(r=>(sel==='all'||r.tier===sel)&&(!tsel||r.types.includes(tsel))&&(!q||r.name.toLowerCase().includes(q)||r.types.join(' ').includes(q)));
+  $types.innerHTML=D.types.map(e=>`<div class="ty2 ${tsel===e.type?'on':''}" data-ty="${e.type}"><span class="nm">${esc(e.type)}</span><span class="b"><i style="width:${100*e.covered/e.total}%;background:${e.complete?'#5fd38d':'#e8a33d'}"></i></span><span>${e.covered}/${e.total}${e.complete?' ✅':''}</span><span class="m">${e.missing.length?'missing: '+esc(e.missing.join(', ')):''}</span></div>`).join('');
   $cnt.textContent=rows.length+' shown';
   const mx=Math.max(6,...D.rows.map(r=>r.n));
   $list.innerHTML=rows.map(r=>`<div class="row"><span class="nm">${esc(r.name)}</span><span class="ty">${esc(r.types.join(' / '))}</span><span class="n">${r.n}</span>`+
     `<span class="b"><i style="width:${100*r.n/mx}%;background:${COL[r.tier]}"></i></span><span class="l">${r.local?`${r.local} learnt on this PC`:''}</span></div>`).join('');
 }
-const $=id=>document.getElementById(id);const $q=$('q'),$sub=$('sub'),$fill=$('fill'),$tiles=$('tiles'),$cnt=$('cnt'),$list=$('list');
+const $=id=>document.getElementById(id);const $q=$('q'),$sub=$('sub'),$fill=$('fill'),$tiles=$('tiles'),$cnt=$('cnt'),$list=$('list'),$types=$('types');
+$types.onclick=e=>{const t=e.target.closest('.ty2');if(t){tsel=tsel===t.dataset.ty?null:t.dataset.ty;draw()}};
 $tiles.onclick=e=>{const t=e.target.closest('.tile');if(t){sel=t.dataset.t;draw()}};$q.oninput=draw;
 fetch('/api/progress').then(r=>r.json()).then(d=>{if(d.error)throw d.error;D=d;draw()}).catch(e=>{$sub.textContent='Could not load: '+e});
 </script>

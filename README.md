@@ -103,6 +103,29 @@ The console learns what each Pokémon looks like on the map. These are the ones 
 | 3-5 | 83 | fine |
 | 6+ | 31 | plenty |
 
+**By type** (the lair only names a predicted Pokémon once every Pokémon of that type has a silhouette):
+
+| Type | With silhouette | Still missing |
+|---|---|---|
+| Dragon | 8 / 8 ✅ | - |
+| Ground | 25 / 25 ✅ | - |
+| Ice | 14 / 14 ✅ | - |
+| Steel | 19 / 19 ✅ | - |
+| Dark | 16 / 17  | Galarian Linoone |
+| Rock | 15 / 16  | Boldore |
+| Bug | 16 / 18  | Butterfree, Orbeetle |
+| Fighting | 13 / 15  | Grapploct, Passimian |
+| Poison | 16 / 18  | Vileplume, Weezing |
+| Electric | 18 / 21  | Lanturn, Luxray, Manectric |
+| Fire | 11 / 14  | Charmeleon, Heatmor, Talonflame |
+| Ghost | 14 / 17  | Gourgeist, Jellicent, Polteageist |
+| Psychic | 19 / 22  | Kadabra, Orbeetle, Swoobat |
+| Flying | 15 / 19  | Butterfree, Noctowl, Swoobat, Talonflame |
+| Fairy | 13 / 18  | Alcremie, Clefairy, Comfey, Whimsicott, Wigglytuff |
+| Grass | 17 / 22  | Bellossom, Cherrim, Gourgeist, Vileplume, Whimsicott |
+| Water | 34 / 39  | Jellicent, Lanturn, Pyukumuku, Seaking, Vaporeon |
+| Normal | 23 / 30  | Cinccino, Galarian Linoone, Linoone, Noctowl, Persian, Porygon, Wigglytuff |
+
 <details><summary>Missing (34)</summary>
 
 Alcremie, Bellossom, Boldore, Butterfree, Charmeleon, Cherrim, Cinccino, Clefairy, Comfey, Galarian Linoone, Gourgeist, Grapploct, Heatmor, Jellicent, Kadabra, Lanturn, Linoone, Luxray, Manectric, Noctowl, Orbeetle, Passimian, Persian, Polteageist, Porygon, Pyukumuku, Seaking, Swoobat, Talonflame, Vaporeon, Vileplume, Weezing, Whimsicott, Wigglytuff

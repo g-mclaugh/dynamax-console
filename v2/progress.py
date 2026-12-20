@@ -57,4 +57,17 @@ def progress(data_json, *folders):
     summ['total'] = len(rows)
     summ['pictures'] = sum(r['n'] for r in rows)
     summ['covered'] = len(rows) - summ['none']
-    return {'rows': rows, 'summary': summ}
+    # Per type: the lair only names a predicted Pokemon once every rental of that type has a silhouette.
+    types = {}
+    for r in rows:
+        for t in r['types']:
+            e = types.setdefault(t, {'type': t, 'total': 0, 'covered': 0, 'missing': []})
+            e['total'] += 1
+            if r['n']:
+                e['covered'] += 1
+            else:
+                e['missing'].append(r['name'])
+    tl = sorted(types.values(), key=lambda e: (len(e['missing']), e['type']))
+    for e in tl:
+        e['complete'] = not e['missing']
+    return {'rows': rows, 'summary': summ, 'types': tl}
