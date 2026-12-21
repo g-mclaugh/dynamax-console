@@ -467,6 +467,7 @@ class Run:
                     print('map reader reset:', e)
         if getattr(self, 'map_rows', None) and getattr(self, 'fight_no', 0):
             self.save_stats()
+        self.new_run_t = time.time()
         self.run_no = getattr(self, 'run_no', 0) + 1      # the room clears what it holds when this changes
         self.fight_no, self.fresh, self.turn, self.in_cmd = 0, True, 0, False
         self.foes, self.bosses, self.boss_rows = {}, [], []
@@ -536,6 +537,7 @@ class Run:
                 if k in p:
                     self.ctl[k] = p[k]
             if p.get('boss') or p.get('boss_unknown') is False:
+                self.boss_manual_t = time.time()      # named by hand: automatic resets leave it alone until a new run starts
                 self.boss_unknown = False     # you named the boss (or said it is known): the screen's "mystery" is off
             if 'shown' in p:
                 self.shown = p['shown']      # the route the console page shows (its 90 s lock included): the room's site shows the same
@@ -555,7 +557,8 @@ class Run:
         if kind == 'map' or prev == 'map':
             self.map_t = time.time()
         if kind == 'boss_list':
-            if prev != 'boss_list' and time.time() - getattr(self, 'boss_list_t', 0) > 10:
+            if prev != 'boss_list' and time.time() - getattr(self, 'boss_list_t', 0) > 10 \
+                    and not (self.fight_no == 0 and time.time() - getattr(self, 'boss_manual_t', 0) < 900):
                 self.lobby = dict(mode=None, names=[], reads=0)
                 # choosing a boss: unknown ("?") until the cursor rests on one (a flicker of the list is not a new choice)
                 self.ctl.update(boss=None, boss_unknown=True)
@@ -731,10 +734,12 @@ class Run:
         span = now - pf[0][0] if pf else 0.0
         self.draft_real = span >= 2.5 and sum(1 for _, p in pf if p) >= 0.6 * len(pf)
         if kind == 'pick' and self.fight_no > 0 and (phantom or self.draft_real):
+            manual_t = getattr(self, 'boss_manual_t', 0)
+            manual_new = manual_t > getattr(self, 'new_run_t', 0)      # named by hand since the last run began
             event('new_run', why='draft after fight %d' % self.fight_no)
             self.new_run()
             self.ctl.update(types={}, chosen=[], row=None)
-            if time.time() - getattr(self, 'boss_list_t', 0) > 180:
+            if time.time() - getattr(self, 'boss_list_t', 0) > 180 and not (manual_new and time.time() - manual_t < 900):
                 # no boss list this run (a friend's lobby): last run's boss means nothing now
                 self.ctl['boss'], self.bosses, self.boss_unknown = None, [], True
                 event('boss', boss=None, bosses=[], unknown=True, why='no boss list before this draft')
@@ -1441,6 +1446,7 @@ class Run:
         p['hp1'] = round(self.foe_hp, 3)
         p['ko'] = p['hp1'] <= 0.01      # the bar emptied: the hit may have been bigger than what was left
         self.dmg_obs = (getattr(self, 'dmg_obs', []) + [p])[-400:]
+        self.dmg_count = getattr(self, 'dmg_count', 0) + 1
         event('hit', who=p['who'], move=p['move'], hp0=p['hp0'], hp1=p['hp1'])
         if A.log:
             try:
@@ -2831,7 +2837,7 @@ def payload():
     s['lair_status'] = dict(LAIR, final=lair_final())
     s['shown_route'] = getattr(RUN, 'shown', None)
     lf = newest_lair()
-    return dict(state=s, control=ctl, foes=foes, memo=memo, items={}, now=time.time(), seq=seq, dmg_n=len(getattr(RUN, 'dmg_obs', [])),
+    return dict(state=s, control=ctl, foes=foes, memo=memo, items={}, now=time.time(), seq=seq, dmg_n=getattr(RUN, 'dmg_count', 0) + len(getattr(RUN, 'dmg_obs', [])),
                 v2=dict(kind=v['kind'], cursor=v.get('cursor'), maxed=v.get('maxed'), dmax=v.get('dmax'), fps=round(FRAMES.fps, 1), src=FRAMES.src, n=FRAMES.n),
                 lair_img=int(os.path.getmtime(lf)) if lf else None, room=room_status())
 
