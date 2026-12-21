@@ -26,7 +26,7 @@ export interface Plan {
 export const FIGHT_TURNS = 5;
 /** Turns a boss fight can take (the run ends at turn 10): the PP to keep back for it. */
 export const BOSS_TURNS = 8;
-/** How likely the shockwave is to wipe stat changes before a setup move pays off (estimates: the legendary does it more). */
+/** How likely the shockwave is to wipe YOUR side's stat changes before a setup move pays off (estimates: the legendary does it more). It never clears the foe's own stat changes. */
 export const WIPE_KEEP = { regular: 0.85, boss: 0.6 };
 /** How much of a 0 to 1 HP shortfall counts against a Pokémon, by hearts left: fainting revives at full HP but costs a heart. */
 export const hpWeight = (hearts?: number) => (hearts == null ? 0.6 : hearts <= 1 ? 0.9 : hearts === 2 ? 0.75 : hearts === 3 ? 0.6 : 0.5);
@@ -188,7 +188,7 @@ export class Advisor {
     const out: SupportOption[] = [];
     if (me.noStatus) return out; // Assault Vest
     const turn = c.turn ?? 1, myHp = c.myHp ?? 1, ally = c.lowestAllyHp ?? 1;
-    // The foe's shockwave wipes your stat changes and its own drops, so setup and debuffs are worth less (most of all against the legendary).
+    // The foe's shockwave wipes your side's stat changes (not the foe's own, so the drops you put on it stay), so setup is worth less (most of all against the legendary).
     const keep = foe?.boss ? WIPE_KEEP.boss : WIPE_KEEP.regular;
     const wipeNote = foe?.boss ? ' (the boss can wipe stat changes)' : '';
     const up = Math.max(c.stages?.atk ?? 0, c.stages?.spa ?? 0), bulk = Math.max(c.stages?.def ?? 0, c.stages?.spd ?? 0);
@@ -235,9 +235,9 @@ export class Advisor {
       if (['Recover', 'Milk Drink', 'Synthesis', 'Shore Up', 'Strength Sap', 'Roost', 'Slack Off', 'Soft-Boiled', 'Moonlight', 'Morning Sun', 'Wish'].includes(n)) { add(myHp < 0.5 ? 0.9 * (1 - myHp) + 0.2 : 0.5 * (1 - myHp) + 0.05, 'Recover', 'heals you (a faint costs a heart)'); continue; }
       if (['Aqua Ring', 'Ingrain'].includes(n)) { add(0.2 * (1 - myHp) + 0.05, 'Recover', 'heals a little every turn'); continue; }
       if (m.target === 'selected-pokemon' || m.target === 'all-opponents') {
-        if (drops(['defense', 'special-defense', 'def'])) { add(0.45 * acc * keep * (foeDown <= -2 ? 0.3 : 1), 'Lower defense', 'makes the foe take more damage' + wipeNote); continue; }
-        if (drops(['attack', 'special-attack'])) { add(0.35 * acc * keep, 'Lower offense', 'makes the foe hit softer' + wipeNote); continue; }
-        if (drops(['speed'])) { add(0.1 * acc * keep, 'Lower speed', 'slows the foe'); continue; }
+        if (drops(['defense', 'special-defense', 'def'])) { add(0.45 * acc * (foeDown <= -2 ? 0.3 : 1), 'Lower defense', 'makes the foe take more damage'); continue; }
+        if (drops(['attack', 'special-attack'])) { add(0.35 * acc, 'Lower offense', 'makes the foe hit softer'); continue; }
+        if (drops(['speed'])) { add(0.1 * acc, 'Lower speed', 'slows the foe'); continue; }
       }
       if (m.target === 'user') {
         const off = rises(['attack', 'special-attack']);
@@ -680,7 +680,13 @@ export class Advisor {
     // acting twice, the worst case is its two strongest attacks in one turn
     const worst = i.twice ? (threats[0]?.ofCurrent ?? 0) + (threats[1]?.ofCurrent ?? threats[0]?.ofCurrent ?? 0) : threats[0]?.ofCurrent ?? 0;
     // A faint revives at full HP next turn but costs one of the run's hearts; with few left, staying up matters much more.
-    const guardNeed = worst >= 1 ? (hearts <= 1 ? 1.3 : hearts === 2 ? 1 : 0.9) : worst >= 0.6 ? 0.4 : 0.1;
+    // Max Guard protects only the Pokémon that uses it: a spread move hits you either way, but a single-target move only comes at
+    // you some of the time (it picks among your team), so the chance the worst hit is aimed at you scales what the guard saves.
+    const nTeam = 1 + Math.max(0, i.allies);
+    const aimed = (t: { spread: boolean }) => (t.spread ? 1 : 1 / nTeam);
+    const koAim = Math.max(0, ...threats.filter((t) => t.ko).map(aimed));
+    const guardScale = worst >= 1 ? Math.max(koAim, 0.35) : Math.max(0.35, Math.max(0, ...threats.map(aimed)));
+    const guardNeed = guardScale * (worst >= 1 ? (hearts <= 1 ? 1.3 : hearts === 2 ? 1 : 0.9) : worst >= 0.6 ? 0.4 : 0.1);
 
     // the attack that matters most against the boss, so its PP can be kept for that fight
     const bossBest = i.boss && !foe.boss ? this.damaging(i.me).map((mv) => ({ n: mv.name, v: this.attackValue(i.me, mv, i.boss!).v })).sort((a, b) => b.v - a.v)[0] : null;
@@ -711,7 +717,7 @@ export class Advisor {
       if (base.pp <= 0) return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, score: 0, tags: ['no PP left'], out: true, ...base };
       if (mv.cat === 'status') {
         if (maxed) {
-          return { move: n, type: mv.type, cat: 'status', power: 0, label: 'Max Guard', score: guardNeed * bestM, tags: ['blocks attacks this turn'], support: worst >= 1 ? (hearts <= 1 ? 'blocks the hit that would knock you out, and you are on your last heart' : 'blocks the hit that would knock you out') : 'blocks every attack this turn, including Max Moves', ...base };
+          return { move: n, type: mv.type, cat: 'status', power: 0, label: 'Max Guard', score: guardNeed * bestM, tags: ['blocks attacks this turn'], support: worst >= 1 ? (hearts <= 1 ? 'blocks the hit that would knock you out, and you are on your last heart' : 'blocks the hit that would knock you out') : 'blocks attacks aimed at you this turn (your allies are not covered)', ...base };
         }
         const s = supBy.get(n);
         let sc = (s?.k ?? 0.03) * bestN;

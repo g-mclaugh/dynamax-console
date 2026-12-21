@@ -574,15 +574,15 @@ var DMX = (() => {
         }
         if (m.target === "selected-pokemon" || m.target === "all-opponents") {
           if (drops(["defense", "special-defense", "def"])) {
-            add(0.45 * acc * keep * (foeDown <= -2 ? 0.3 : 1), "Lower defense", "makes the foe take more damage" + wipeNote);
+            add(0.45 * acc * (foeDown <= -2 ? 0.3 : 1), "Lower defense", "makes the foe take more damage");
             continue;
           }
           if (drops(["attack", "special-attack"])) {
-            add(0.35 * acc * keep, "Lower offense", "makes the foe hit softer" + wipeNote);
+            add(0.35 * acc, "Lower offense", "makes the foe hit softer");
             continue;
           }
           if (drops(["speed"])) {
-            add(0.1 * acc * keep, "Lower speed", "slows the foe");
+            add(0.1 * acc, "Lower speed", "slows the foe");
             continue;
           }
         }
@@ -993,7 +993,11 @@ var DMX = (() => {
         return { move: mv.name, type: mv.type, spread: isSpread(mv), mult: h.mult, ofCurrent: f / hpNow, ko: f >= hpNow, immune: h.immune, note: h.note };
       }).sort((a, b) => b.ofCurrent - a.ofCurrent);
       const worst = i.twice ? (threats[0]?.ofCurrent ?? 0) + (threats[1]?.ofCurrent ?? threats[0]?.ofCurrent ?? 0) : threats[0]?.ofCurrent ?? 0;
-      const guardNeed = worst >= 1 ? hearts <= 1 ? 1.3 : hearts === 2 ? 1 : 0.9 : worst >= 0.6 ? 0.4 : 0.1;
+      const nTeam = 1 + Math.max(0, i.allies);
+      const aimed = (t) => t.spread ? 1 : 1 / nTeam;
+      const koAim = Math.max(0, ...threats.filter((t) => t.ko).map(aimed));
+      const guardScale = worst >= 1 ? Math.max(koAim, 0.35) : Math.max(0.35, Math.max(0, ...threats.map(aimed)));
+      const guardNeed = guardScale * (worst >= 1 ? hearts <= 1 ? 1.3 : hearts === 2 ? 1 : 0.9 : worst >= 0.6 ? 0.4 : 0.1);
       const bossBest = i.boss && !foe.boss ? this.damaging(i.me).map((mv) => ({ n: mv.name, v: this.attackValue(i.me, mv, i.boss).v })).sort((a, b) => b.v - a.v)[0] : null;
       const later = i.boss && !foe.boss ? Math.max(0, i.fightsLeft ?? 0) : 0;
       const share = later > 0 ? this.bestShare(i.me) : /* @__PURE__ */ new Map();
@@ -1011,7 +1015,7 @@ var DMX = (() => {
         if (base.pp <= 0) return { move: n, type: mv.type, cat: mv.cat, power: mv.power, label: n, score: 0, tags: ["no PP left"], out: true, ...base };
         if (mv.cat === "status") {
           if (maxed) {
-            return { move: n, type: mv.type, cat: "status", power: 0, label: "Max Guard", score: guardNeed * bestM, tags: ["blocks attacks this turn"], support: worst >= 1 ? hearts <= 1 ? "blocks the hit that would knock you out, and you are on your last heart" : "blocks the hit that would knock you out" : "blocks every attack this turn, including Max Moves", ...base };
+            return { move: n, type: mv.type, cat: "status", power: 0, label: "Max Guard", score: guardNeed * bestM, tags: ["blocks attacks this turn"], support: worst >= 1 ? hearts <= 1 ? "blocks the hit that would knock you out, and you are on your last heart" : "blocks the hit that would knock you out" : "blocks attacks aimed at you this turn (your allies are not covered)", ...base };
           }
           const s = supBy.get(n);
           let sc = (s?.k ?? 0.03) * bestN;

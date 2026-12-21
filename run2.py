@@ -1337,16 +1337,52 @@ class Run:
 
     STAT_KEY = {'attack': 'atk', 'defense': 'def', 'sp.atk': 'spa', 'spatk': 'spa', 'sp.def': 'spd', 'spdef': 'spd', 'speed': 'spe'}
 
+    TEAM_WORDS = r"(?:team|teammates?|allies|allied|ally)"
+
+    def team_keys(self):
+        """Lower-cased names of everyone on our side (the keys fight stages use), you included."""
+        names = {n.lower() for n in (self.pick.get('players') or []) if n}
+        if self.my_name:
+            names.add(self.my_name.lower())
+        return sorted(names) or ['?team']
+
+    def team_stat_line(self, m0):
+        """[(stat, stages)] for a log line that changes the stats of the whole team, else None. The wording is not confirmed, so this
+        accepts a team word (team, allies, allied Pokemon) next to a stat name and a rose/fell verb, or 'stats' for all of them."""
+        if re.search(r"opposing|\bfoe\b", m0, re.I) or not re.search(self.TEAM_WORDS, m0, re.I):
+            return None
+        vm = re.search(r"\b(rose|raised|boosted|increased|fell|lowered|dropped|reduced|harshly|severely)\b", m0, re.I)
+        if not vm:
+            return None
+        up = vm.group(1).lower() in ('rose', 'raised', 'boosted', 'increased')
+        adv = re.search(r"\b(sharply|drastically|harshly|severely)\b", m0, re.I)
+        n = (3 if adv and adv.group(1).lower() in ('drastically', 'severely') else 2 if adv else 1) * (1 if up else -1)
+        stats = [self.STAT_KEY[k.lower().replace(' ', '')] for k in re.findall(r"Attack|Defense|Sp\. ?Atk|Sp\. ?Def|Speed", m0, re.I) if k.lower().replace(' ', '') in self.STAT_KEY]
+        if not stats and re.search(r"\bstats\b", m0, re.I):
+            stats = ['atk', 'def', 'spa', 'spd', 'spe']
+        return [(x, n) for x in dict.fromkeys(stats)] or None
+
     def track_mods(self, m0, mods):
         # one line can be read twice (it types itself out, and comes back after other reads): count each line once per turn
         key = (m0, self.turn)
         if key in mods['seen']:
             return
         if re.search(r'stat changes|shockwave|nullif', m0, re.I):
-            mods['stages'] = {}      # the foe's shockwave wipes everyone's stat changes
+            # the foe's shockwave wipes OUR side's stat changes (you and your allies), never the foe's own
+            mods['stages'] = {k: v for k, v in mods['stages'].items() if k == 'foe'}
             if re.search(r'abilit', m0, re.I):
                 mods['nullified'], mods['abil_back'] = True, set()    # and switches our abilities off until that Pokemon faints
             mods['seen'].append(key)
+            return
+        # a team-wide change ("Max Airstream raised your team's Speed!", "The Attack of your allies fell!"): every player on our side
+        tm = self.team_stat_line(m0)
+        if tm:
+            mods['seen'].append(key)
+            keys = self.team_keys()
+            for stat, n in tm:
+                for who in keys:
+                    st = mods['stages'].setdefault(who, {})
+                    st[stat] = max(-6, min(6, st.get(stat, 0) + n))
             return
         sm = re.match(r"^(?:([A-Za-z0-9_\-]{2,12})'s .+?|(?:The opposing )?(.+?))'s (Attack|Defense|Sp\. ?Atk|Sp\. ?Def|Speed)"
                       r"(?: (harshly|severely))? (rose|fel{1,2})(?: (sharply|drastically))?!", m0, re.I)

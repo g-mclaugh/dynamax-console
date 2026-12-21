@@ -177,15 +177,29 @@ function compute(s, ctl, data, foes) {
     const cands = (s.bosses || []).map((b) => adv.mon(b)).filter(Boolean);
     let adviseMap = null;
     if (cands.length > 1) {
-      const votes = new Map();
+      // Each route is scored against every candidate and the best AVERAGE wins. (Counting only which route each candidate
+      // ranks first splits the vote across near-identical routes, and a route nobody likes much can win on a tie.)
+      const tot = new Map(), firsts = [];
+      let used = 0, fork = -1, from = 0;
       for (const c of cands) {
         const a = adv.adviseMap({ stages, battle: Math.max(1, row), fightDone: row > 0, team, plan: { ...plan, boss: c }, hearts: plan.hearts });
         if (!a || !a.best) continue;
-        const key = a.best.pick.join(','), v = votes.get(key) || { n: 0, score: 0, a };
-        v.n++; v.score += a.best.score; votes.set(key, v);
+        used++; fork = a.fork; from = a.from; firsts.push(a.best.pick.join(','));
+        for (const cb of a.combos) {
+          const key = cb.pick.join(','), v = tot.get(key) || { sum: 0, pick: cb.pick, best: cb };
+          v.sum += cb.score;
+          if (cb.score > v.best.score) v.best = cb;
+          tot.set(key, v);
+        }
       }
-      const top = [...votes.values()].sort((x, y) => y.n - x.n || y.score - x.score)[0];
-      if (top) { adviseMap = top.a; res.bossNote = `Boss not known: planned against ${cands.length} ${lc(cands[0].types.find((t) => cands.every((c) => c.types.includes(t))) || '')}-type legendaries (${top.n} of them favour this route).`; }
+      if (used) {
+        const rows = [...tot.values()].map((v) => ({ ...v.best, score: v.sum / used })).sort((x, y) => y.score - x.score);
+        const byOption = new Map();
+        if (fork >= 0) for (const r of rows) byOption.set(r.pick[fork], Math.max(byOption.get(r.pick[fork]) ?? 0, r.score));
+        adviseMap = { best: rows[0], combos: rows, fork, byOption, from };
+        const favour = firsts.filter((k) => k === rows[0].pick.join(',')).length;
+        res.bossNote = `Boss not known: planned against ${cands.length} ${lc(cands[0].types.find((t) => cands.every((c) => c.types.includes(t))) || '')}-type legendaries (best average across them; ${favour} rank this route first).`;
+      }
     } else adviseMap = adv.adviseMap({ stages, battle: Math.max(1, row), fightDone: row > 0, team, plan, hearts: plan.hearts });
     if (adviseMap && adviseMap.best) {
       res.ok = true; res.source = 'map';
@@ -386,7 +400,7 @@ function chipHelp(c) {
   let h;
   if (st) {
     const n = +st[1], k = n >= 0 ? (2 + n) / 2 : 2 / (2 - n), d = STAT_HELP[st[2]] || [st[2], '', ''];
-    h = `${d[0]} ×${+k.toFixed(2)} (${n > 0 ? 'raised' : 'lowered'} ${Math.abs(n)} stage${Math.abs(n) === 1 ? '' : 's'}): ${n > 0 ? d[1] : d[2]}. The foe’s shockwave wipes stat changes.`;
+    h = `${d[0]} ×${+k.toFixed(2)} (${n > 0 ? 'raised' : 'lowered'} ${Math.abs(n)} stage${Math.abs(n) === 1 ? '' : 's'}): ${n > 0 ? d[1] : d[2]}. The foe’s shockwave wipes your side’s stat changes, not its own.`;
   } else {
     const name = c.t.replace(/ \d+$/, ''), n = c.t.match(/ (\d+)$/);
     h = CHIP_HELP[name] || CHIP_HELP[name[0].toUpperCase() + name.slice(1)] || '';
