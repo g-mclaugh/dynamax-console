@@ -94,14 +94,14 @@ To stop, close the black window (or press Ctrl+C in it).
 The console learns what each Pokémon looks like on the map. These are the ones it has (the console's **Silhouettes progress** panel shows the same, including what your own PC has learnt):
 
 <!-- silhouette-progress:start -->
-**209 of 226 Pokémon have at least one silhouette (92%)**, 907 pictures in all. Without one the console can only guess that Pokémon from its type.
+**209 of 226 Pokémon have at least one silhouette (92%)**, 936 pictures in all. Without one the console can only guess that Pokémon from its type.
 
 | Pictures | Pokémon | |
 |---|---|---|
 | none | 17 | needed most |
-| 1-2 | 64 | one more would help |
-| 3-5 | 91 | fine |
-| 6+ | 54 | plenty |
+| 1-2 | 58 | one more would help |
+| 3-5 | 93 | fine |
+| 6+ | 58 | plenty |
 
 **By type** (the lair only names a predicted Pokémon once every Pokémon of that type has a silhouette):
 
@@ -132,9 +132,9 @@ Alcremie, Cherrim, Clefairy, Comfey, Gourgeist, Jellicent, Lanturn, Linoone, Man
 
 </details>
 
-<details><summary>Only 1-2 pictures (64)</summary>
+<details><summary>Only 1-2 pictures (58)</summary>
 
-Alolan Sandslash (1), Audino (1), Bellossom (1), Bronzong (1), Butterfree (1), Ditto (1), Drednaw (1), Dugtrio (1), Durant (1), Galarian Linoone (1), Grapploct (1), Haunter (1), Hitmontop (1), Lampent (1), Lickitung (1), Lilligant (1), Miltank (1), Munchlax (1), Relicanth (1), Swoobat (1), Trevenant (1), Vaporeon (1), Whimsicott (1), Alolan Marowak (2), Alolan Persian (2), Aurorus (2), Barraskewda (2), Beheeyem (2), Boldore (2), Boltund (2), Bouffalant (2), Cinccino (2), Combusken (2), Crawdaunt (2), Doublade (2), Dunsparce (2), Duraludon (2), Eldegoss (2), Flygon (2), Heatmor (2), Hitmonchan (2), Hitmonlee (2), Kadabra (2), Klang (2), Lairon (2), Lopunny (2), Luxray (2), Magneton (2), Marowak (2), Mr. Mime (2), Obstagoon (2), Passimian (2), Piloswine (2), Quagsire (2), Qwilfish (2), Ribombee (2), Rotom (2), Salazzle (2), Seismitoad (2), Skarmory (2), Skuntank (2), Torkoal (2), Vileplume (2), Wartortle (2)
+Alolan Sandslash (1), Audino (1), Bellossom (1), Bronzong (1), Butterfree (1), Ditto (1), Drednaw (1), Dugtrio (1), Durant (1), Galarian Linoone (1), Grapploct (1), Haunter (1), Hitmontop (1), Lampent (1), Lickitung (1), Lilligant (1), Miltank (1), Munchlax (1), Relicanth (1), Swoobat (1), Vaporeon (1), Whimsicott (1), Alolan Marowak (2), Aurorus (2), Barraskewda (2), Beheeyem (2), Boldore (2), Boltund (2), Bouffalant (2), Cinccino (2), Combusken (2), Doublade (2), Dunsparce (2), Duraludon (2), Eldegoss (2), Flygon (2), Heatmor (2), Hitmonlee (2), Kadabra (2), Klang (2), Lairon (2), Luxray (2), Magneton (2), Marowak (2), Mr. Mime (2), Obstagoon (2), Passimian (2), Piloswine (2), Quagsire (2), Qwilfish (2), Ribombee (2), Rotom (2), Salazzle (2), Skarmory (2), Skuntank (2), Torkoal (2), Trevenant (2), Wartortle (2)
 
 </details>
 
