@@ -883,8 +883,19 @@ var DMX = (() => {
             if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(" matches up better against ", " is a little better against ") + ", though not by enough to clearly justify a swap";
           }
         }
+        const bl2 = plan.bossAlt && plan.bossAlt.length > 1 ? plan.bossAlt : [plan.boss];
+        const foes = [...bl2];
+        const nxt = this.mon(plan.next?.mon);
+        if (nxt && !plan.legendNext) foes.push(nxt);
+        const betterVs = [], worseVs = [];
+        for (const f of foes) {
+          const d = this.matchup(cand, f) - this.matchup(this.mon(m.mon), f);
+          const label = displayName(f) + (f === nxt && !bl2.includes(f) ? " (next fight)" : "");
+          if (d >= 8) betterVs.push(label);
+          else if (d <= -8) worseVs.push(label);
+        }
         const score = override ? (gain >= 8 ? 5 : gain >= 3 ? 3 : gain > -3 ? 1 : gain > -8 ? -2 : -5) + gain / 1e3 : pg;
-        return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why };
+        return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why, betterVs, worseVs };
       });
       const key = (r) => source === "claim" ? r.score : r.gain;
       const eligible = rows.filter((r) => r.member.kind !== "cpu").sort((a, b) => key(b) - key(a));
