@@ -510,14 +510,19 @@ export class Advisor {
         if (pg >= 2 && gd <= -5) why.unshift(`${displayName(cand)} is weaker in general but fits this run's boss and route better`);
         else if (pg < 2 && gd >= 5) why.unshift(`${displayName(cand)} is stronger in general, but this run's boss and route favor ${displayName(cur)}`);
       }
+      // close call: say what it comes down to, with the card's own numbers
+      if (source === 'claim' && !override && pg >= 0 && pg < 3) {
+        const gd0 = this.generalPercent(cand, plan) - this.generalPercent(this.mon(m.mon)!, plan);
+        why.unshift(`close call: ${displayName(cand)} is ${pg >= 0 ? '+' : ''}${pg} on this run's grade and ${gd0 >= 0 ? '+' : ''}${gd0} in general, so it comes down to whether you trust the known ${displayName(cur)} or the new pick${m.hp === 'green' ? '' : ' (and the fresh HP and PP)'}`);
+      }
       // not worth a swap: don't list "matches up better" as if it were a reason to take it
-      if (source === 'claim' ? (override ? gain < 3 : pg < 2) : gain < 3) {
+      if (source === 'claim' ? (override ? gain < 3 : pg < 3) : gain < 3) {
         for (let k = 0; k < why.length; k++) {
-          if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(' matches up better against ', ' is a little better against ') + ', but not by enough to be worth the swap';
+          if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(' matches up better against ', ' is a little better against ') + ', though not by enough to clearly justify a swap';
         }
       }
       // one scale for verdict and words: percentile points gained on the card (5+ clear, 2-4 slight, 0-1 even); overrides map the HP/PP gain onto it
-      const score = override ? (gain >= 8 ? 5 : gain >= 3 ? 2 : 0) + gain / 1000 : pg;
+      const score = override ? (gain >= 8 ? 5 : gain >= 3 ? 3 : gain > -3 ? 1 : gain > -8 ? -2 : -5) + gain / 1000 : pg;
       return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why };
     });
     // Only people can choose; the CPU decides at random
@@ -525,11 +530,11 @@ export class Advisor {
     const eligible = rows.filter((r) => r.member.kind !== 'cpu').sort((a, b) => key(b) - key(a));
     const top = eligible[0];
     // claim: percentile points gained at full health (5+ clear, 2+ slight); scientist: the HP-based gain (8/6 and 3)
-    let verdict = !top ? 'none' : source === 'claim' ? (top.score >= 5 ? 'take' : top.score >= 2 ? 'maybe' : 'pass') : top.gain >= 6 ? 'take' : top.gain >= 3 ? 'maybe' : 'pass';
+    let verdict = !top ? 'none' : source === 'claim' ? (top.score >= 5 ? 'take' : top.score >= 3 ? 'maybe' : top.score >= 0 ? 'close' : 'pass') : top.gain >= 6 ? 'take' : top.gain >= 3 ? 'maybe' : 'pass';
     // The run is planned as if every fight is won, so a bar that is only low because of this fight's damage is not a reason to swap
     // (berries and the next fights' healing cover it): a swap must also be better at full health.
     // ...unless it is badly hurt with few hearts left: then the fresh Pokemon's full HP is what keeps the run alive (Garrett, Dec 13)
-    return { cand, rows: rows.sort((a, b) => key(b) - key(a)), eligible, verdict: verdict as 'take' | 'maybe' | 'pass' | 'none', top };
+    return { cand, rows: rows.sort((a, b) => key(b) - key(a)), eligible, verdict: verdict as 'take' | 'maybe' | 'close' | 'pass' | 'none', top };
   }
   /** the "this run" percentile shown on the card: whole rental pool, full HP, no PP, rounded to a whole number */
   runPercent(mon: Mon, plan: Plan) {

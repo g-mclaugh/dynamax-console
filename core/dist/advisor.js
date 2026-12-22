@@ -874,18 +874,22 @@ var DMX = (() => {
           if (pg >= 2 && gd <= -5) why.unshift(`${displayName(cand)} is weaker in general but fits this run's boss and route better`);
           else if (pg < 2 && gd >= 5) why.unshift(`${displayName(cand)} is stronger in general, but this run's boss and route favor ${displayName(cur)}`);
         }
-        if (source === "claim" ? override ? gain < 3 : pg < 2 : gain < 3) {
+        if (source === "claim" && !override && pg >= 0 && pg < 3) {
+          const gd0 = this.generalPercent(cand, plan) - this.generalPercent(this.mon(m.mon), plan);
+          why.unshift(`close call: ${displayName(cand)} is ${pg >= 0 ? "+" : ""}${pg} on this run's grade and ${gd0 >= 0 ? "+" : ""}${gd0} in general, so it comes down to whether you trust the known ${displayName(cur)} or the new pick${m.hp === "green" ? "" : " (and the fresh HP and PP)"}`);
+        }
+        if (source === "claim" ? override ? gain < 3 : pg < 3 : gain < 3) {
           for (let k = 0; k < why.length; k++) {
-            if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(" matches up better against ", " is a little better against ") + ", but not by enough to be worth the swap";
+            if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(" matches up better against ", " is a little better against ") + ", though not by enough to clearly justify a swap";
           }
         }
-        const score = override ? (gain >= 8 ? 5 : gain >= 3 ? 2 : 0) + gain / 1e3 : pg;
+        const score = override ? (gain >= 8 ? 5 : gain >= 3 ? 3 : gain > -3 ? 1 : gain > -8 ? -2 : -5) + gain / 1e3 : pg;
         return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why };
       });
       const key = (r) => source === "claim" ? r.score : r.gain;
       const eligible = rows.filter((r) => r.member.kind !== "cpu").sort((a, b) => key(b) - key(a));
       const top = eligible[0];
-      let verdict = !top ? "none" : source === "claim" ? top.score >= 5 ? "take" : top.score >= 2 ? "maybe" : "pass" : top.gain >= 6 ? "take" : top.gain >= 3 ? "maybe" : "pass";
+      let verdict = !top ? "none" : source === "claim" ? top.score >= 5 ? "take" : top.score >= 3 ? "maybe" : top.score >= 0 ? "close" : "pass" : top.gain >= 6 ? "take" : top.gain >= 3 ? "maybe" : "pass";
       return { cand, rows: rows.sort((a, b) => key(b) - key(a)), eligible, verdict, top };
     }
     /** the "this run" percentile shown on the card: whole rental pool, full HP, no PP, rounded to a whole number */

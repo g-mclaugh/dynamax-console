@@ -29,7 +29,7 @@
   .gexcellent,.ggreat{color:var(--green)} .ggood{color:#9be07a} .gfair{color:#ffd54a} .gweak{color:#ff6b6b}
   .row.swp{grid-template-columns:1fr auto}
   .verdict{font-weight:800;font-size:17px;padding:6px 12px;border-radius:10px;background:#2a3050;white-space:nowrap}
-  .vclearupgrade{background:#0f3a22;color:var(--green)} .vslightupgrade{background:#25331a;color:#b8e07a} .vabouteven,.vonlyfreshHP{color:#c9cde0} .vworse{background:#3a1418;color:#ff8a8a}
+  .vclearupgrade{background:#0f3a22;color:var(--green)} .vslightupgrade{background:#25331a;color:#b8e07a} .vuptoyou,.vonlyfreshHP{color:#c9cde0} .vslightdowngrade{background:#3a2a14;color:#ffc27a} .vcleardowngrade,.vworse{background:#3a1418;color:#ff8a8a}
   .silc{display:flex;align-items:center;gap:10px;margin-bottom:6px;font-size:14px;line-height:1.25;min-height:44px}
   .silc img{width:44px;height:44px;border-radius:8px;background:#000;image-rendering:pixelated;flex:none}
   .caught{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -327,8 +327,8 @@ function drawNow(s) {
       } else if (sw.ok && sw.taken) {
         h = `<div class="hero">${esc(sw.taken.me ? 'You took ' + sw.name : sw.taken.name + ' took ' + sw.name)}</div><div class="dim" style="font-size:18px">The choice is made.</div><div style="height:14px"></div><div class="card best">${monBlock(f2[String(s.fight_no || 0)], 80)}</div>`;
       } else if (sw.ok) {
-        const who = sw.who, head = who ? (who.me ? (who.close ? 'Maybe swap to ' : 'Swap to ') + sw.name : who.name + ' takes ' + sw.name) : 'Nobody takes it';
-        h = `<div class="hero">${esc(head)}</div><div class="dim" style="font-size:18px">${who ? (() => { const w = who.word || gainWord(who.gain); return w[0].toUpperCase() + w.slice(1) + (who.me ? ' for you' : ' for ' + esc(who.name)); })() : esc(sw.skip || 'Nobody gains enough to swap')}</div>` +
+        const who = sw.who, head = who ? (who.me ? (who.close ? 'Maybe swap to ' : 'Swap to ') + sw.name : who.name + ' takes ' + sw.name) : sw.ruling && sw.ruling.close ? 'Up to you' : 'Keep what you have';
+        h = `<div class="hero">${esc(head)}</div><div class="dim" style="font-size:18px">${who ? (() => { const w = who.word || gainWord(who.gain); return w[0].toUpperCase() + w.slice(1) + (who.me ? ' for you' : ' for ' + esc(who.name)); })() : esc(sw.skip || (sw.ruling ? sw.ruling.word[0].toUpperCase() + sw.ruling.word.slice(1) + (sw.ruling.me ? ' for you' : ' for ' + sw.ruling.name) : 'Nobody gains enough to swap'))}</div>` +
           ((sw.whyList || []).length ? `<ul class="why" style="font-size:16px">${sw.whyList.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '') + `<div style="height:14px"></div>` +
           `<div class="card best">${monBlock(f2[String(s.fight_no || 0)], 80)}<div class="grade">${(() => { const r = ranksOf(s, ctl, sw.candId); return r ? rankLines(r.run, r.general, MON[ctl.boss] ? MON[ctl.boss].name : null) : ''; })()}</div></div><div style="height:14px"></div><div class="rows">` +
           (sw.people || []).map((p) => `<div class="row swp ${who && p.name === who.name ? 'best' : ''}"><div><div class="n">${esc(p.name)}${p.me ? ' <span class="dim" style="font-weight:500">(you)</span>' : ''}</div>` +
