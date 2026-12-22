@@ -853,8 +853,6 @@ var DMX = (() => {
     adviseSwap(candId, team, plan, source) {
       const cand = this.mon(candId);
       const vc = this.value(cand, 1, plan, this.ppOf(cand));
-      const poolV = this.fullHealthPool(plan);
-      const pct = (v) => 100 * poolV.filter((x) => x < v).length / Math.max(1, poolV.length);
       const rows = team.filter((m) => m.mon).map((m) => {
         const cur = withItem(this.mon(m.mon), m.item);
         const pp = this.memberPP(m);
@@ -865,18 +863,23 @@ var DMX = (() => {
         const even = vc - this.value(cur, 1, plan, pp) * statusFactor(m.status);
         const hurt = !plan.healNext && (m.hp === "red" || m.hp === "fainted" || m.hp === "yellow" && (plan.hearts ?? 4) <= 2);
         const gain = vc - cv;
-        const curFull = this.value(cur, 1, plan, pp) * statusFactor(m.status);
-        const base = this.value(cur, 1, plan) * statusFactor(m.status);
-        const pg = pct(base + (vc - curFull)) - pct(base);
-        const fresh = gain >= 3 && pg < 2 && !hurt;
+        const pg = this.runPercent(cand, plan) - this.runPercent(this.mon(m.mon), plan);
+        const lowPP = !!this.ppWarning(cur, pp, plan.boss) && !(plan.bossAlt && plan.bossAlt.length > 1);
+        const override = hurt || !!m.status || lowPP;
+        const fresh = !override && gain >= 3 && pg < 2;
         if (fresh) why.push(`${displayName(cur)} is ahead at full health: this swap only buys fresh HP`);
-        else if (!plan.healNext && m.hp === "green" && gain >= 3 && even < 3) why.push("their Pok\xE9mon is a little hurt, which is most of the gain");
-        if (source === "claim" ? hurt ? gain < 3 : pg < 2 : gain < 3) {
+        if (override && source === "claim") why.unshift(hurt ? "the verdict counts their Pok\xE9mon\u2019s low HP, not just the grades" : m.status ? "the verdict counts their Pok\xE9mon\u2019s status condition, not just the grades" : "the verdict counts their Pok\xE9mon\u2019s low PP, not just the grades");
+        if (source === "claim" && !override) {
+          const gd = this.generalPercent(cand, plan) - this.generalPercent(this.mon(m.mon), plan);
+          if (pg >= 2 && gd <= -5) why.unshift(`${displayName(cand)} is weaker in general but fits this run's boss and route better`);
+          else if (pg < 2 && gd >= 5) why.unshift(`${displayName(cand)} is stronger in general, but this run's boss and route favor ${displayName(cur)}`);
+        }
+        if (source === "claim" ? override ? gain < 3 : pg < 2 : gain < 3) {
           for (let k = 0; k < why.length; k++) {
             if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(" matches up better against ", " is a little better against ") + ", but not by enough to be worth the swap";
           }
         }
-        const score = hurt ? (gain >= 8 ? 5 : gain >= 3 ? 2 : 0) + gain / 1e3 : pg;
+        const score = override ? (gain >= 8 ? 5 : gain >= 3 ? 2 : 0) + gain / 1e3 : pg;
         return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why };
       });
       const key = (r) => source === "claim" ? r.score : r.gain;
@@ -884,6 +887,23 @@ var DMX = (() => {
       const top = eligible[0];
       let verdict = !top ? "none" : source === "claim" ? top.score >= 5 ? "take" : top.score >= 2 ? "maybe" : "pass" : top.gain >= 6 ? "take" : top.gain >= 3 ? "maybe" : "pass";
       return { cand, rows: rows.sort((a, b) => key(b) - key(a)), eligible, verdict, top };
+    }
+    /** the "this run" percentile shown on the card: whole rental pool, full HP, no PP, rounded to a whole number */
+    runPercent(mon, plan) {
+      const all = this.fullHealthPool(plan), v = this.value(mon, 1, plan);
+      return Math.round(100 * all.filter((x) => x < v).length / Math.max(1, all.length));
+    }
+    gp = /* @__PURE__ */ new Map();
+    /** the "in general" percentile shown on the card (the den's regular foes, whole rental pool), whole number */
+    generalPercent(mon, plan) {
+      const c = { allies: 3, humans: plan.humans };
+      let all = this.gp.get(plan.humans);
+      if (!all) {
+        all = this.pool.map((m) => this.generic(m, c));
+        this.gp.set(plan.humans, all);
+      }
+      const v = this.generic(mon, c);
+      return Math.round(100 * all.filter((x) => x < v).length / Math.max(1, all.length));
     }
     fhp = /* @__PURE__ */ new Map();
     /** every rental's worth at full health under this exact plan (hearts included): what the card's percentile grades are measured against */
