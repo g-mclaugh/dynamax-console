@@ -524,15 +524,20 @@ export class Advisor {
       // which foes it does better / worse against (8+ matchup points either way): each possible boss, and the next foe
       const bl2 = plan.bossAlt && plan.bossAlt.length > 1 ? plan.bossAlt : [plan.boss];
       const foes: Mon[] = [...bl2]; const nxt = this.mon(plan.next?.mon); if (nxt && !plan.legendNext) foes.push(nxt);
-      const betterVs: string[] = [], worseVs: string[] = [];
+      const bv: { l: string; d: number }[] = [], wv: { l: string; d: number }[] = [];
       for (const f of foes) {
         const d = this.matchup(cand, f) - this.matchup(this.mon(m.mon)!, f);
         const label = displayName(f) + (f === nxt && !bl2.includes(f) ? ' (next fight)' : '');
-        if (d >= 8) betterVs.push(label); else if (d <= -8) worseVs.push(label);
+        if (d >= 8) bv.push({ l: label, d }); else if (d <= -8) wv.push({ l: label, d });
       }
+      // biggest differences first, so a short card still shows what matters
+      const betterVs = bv.sort((a, b) => b.d - a.d).map((x) => x.l), worseVs = wv.sort((a, b) => a.d - b.d).map((x) => x.l);
       // one scale for verdict and words: percentile points gained on the card (5+ clear, 2-4 slight, 0-1 even); overrides map the HP/PP gain onto it
       const score = override ? (gain >= 8 ? 5 : gain >= 3 ? 3 : gain > -3 ? 1 : gain > -8 ? -2 : -5) + gain / 1000 : pg;
-      return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why, betterVs, worseVs };
+      // the lists and the ruling can point different ways (the ruling also weighs the den's regular foes and the next fight): say so
+      const lineNote = (score >= 3 && worseVs.length > betterVs.length) || (score < 0 && betterVs.length > worseVs.length)
+        ? 'The ruling also weighs the den\u2019s regular foes and the next fight, not only these bosses.' : '';
+      return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why, betterVs, worseVs, lineNote };
     });
     // Only people can choose; the CPU decides at random
     const key = (r: { gain: number; score: number }) => (source === 'claim' ? r.score : r.gain);
@@ -636,8 +641,8 @@ export class Advisor {
     const nm = this.mon(plan.next?.mon);
     if (nm && !plan.legendNext) {
       const x = this.matchup(cand, nm), y = this.matchup(cur, nm);
-      if (x - y >= 8) w.push(`and it does better against the next foe (${displayName(nm)})`);
-      else if (y - x >= 8) w.push(`but it does worse against the next foe (${displayName(nm)})`);
+      if (x - y >= 8) w.push(`it does better against the next foe (${displayName(nm)})`);
+      else if (y - x >= 8) w.push(`it does worse against the next foe (${displayName(nm)})`);
     }
     return w;
   }

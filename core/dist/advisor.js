@@ -887,15 +887,17 @@ var DMX = (() => {
         const foes = [...bl2];
         const nxt = this.mon(plan.next?.mon);
         if (nxt && !plan.legendNext) foes.push(nxt);
-        const betterVs = [], worseVs = [];
+        const bv = [], wv = [];
         for (const f of foes) {
           const d = this.matchup(cand, f) - this.matchup(this.mon(m.mon), f);
           const label = displayName(f) + (f === nxt && !bl2.includes(f) ? " (next fight)" : "");
-          if (d >= 8) betterVs.push(label);
-          else if (d <= -8) worseVs.push(label);
+          if (d >= 8) bv.push({ l: label, d });
+          else if (d <= -8) wv.push({ l: label, d });
         }
+        const betterVs = bv.sort((a, b) => b.d - a.d).map((x) => x.l), worseVs = wv.sort((a, b) => a.d - b.d).map((x) => x.l);
         const score = override ? (gain >= 8 ? 5 : gain >= 3 ? 3 : gain > -3 ? 1 : gain > -8 ? -2 : -5) + gain / 1e3 : pg;
-        return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why, betterVs, worseVs };
+        const lineNote = score >= 3 && worseVs.length > betterVs.length || score < 0 && betterVs.length > worseVs.length ? "The ruling also weighs the den\u2019s regular foes and the next fight, not only these bosses." : "";
+        return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why, betterVs, worseVs, lineNote };
       });
       const key = (r) => source === "claim" ? r.score : r.gain;
       const eligible = rows.filter((r) => r.member.kind !== "cpu").sort((a, b) => key(b) - key(a));
@@ -999,8 +1001,8 @@ var DMX = (() => {
       const nm = this.mon(plan.next?.mon);
       if (nm && !plan.legendNext) {
         const x = this.matchup(cand, nm), y = this.matchup(cur, nm);
-        if (x - y >= 8) w.push(`and it does better against the next foe (${displayName(nm)})`);
-        else if (y - x >= 8) w.push(`but it does worse against the next foe (${displayName(nm)})`);
+        if (x - y >= 8) w.push(`it does better against the next foe (${displayName(nm)})`);
+        else if (y - x >= 8) w.push(`it does worse against the next foe (${displayName(nm)})`);
       }
       return w;
     }

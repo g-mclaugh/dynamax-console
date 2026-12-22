@@ -714,7 +714,7 @@ function computeSwap(s, ctl, data, foes) {
   // only people choose (a CPU takes it at random): the one who gains most should take it, if anyone
   const myName = (s.pick && s.pick.players && s.pick.players[0]) || 'You';
   res.people = r.eligible.map((x) => ({ name: x.member.kind === 'me' ? myName : x.member.name || 'Teammate', me: x.member.kind === 'me', mon: adv.mon(x.member.mon).name, id: x.member.mon, gain: Math.round(x.gain),
-    word: swapWord(x), why: (x.why || []).slice(0, 2), betterVs: x.betterVs || [], worseVs: x.worseVs || [] }));
+    word: swapWord(x), why: (x.why || []).slice(0, 2), betterVs: x.betterVs || [], worseVs: x.worseVs || [], lineNote: x.lineNote || '' }));
   res.whyList = mine && mine.why ? mine.why.slice(0, 3) : [];
   const top = r.eligible[0];
   res.candId = cand.id;

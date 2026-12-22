@@ -332,7 +332,7 @@ function drawNow(s) {
           ((sw.whyList || []).length ? `<ul class="why" style="font-size:16px">${sw.whyList.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '') + `<div style="height:14px"></div>` +
           `<div class="card best">${monBlock(f2[String(s.fight_no || 0)], 80)}<div class="grade">${(() => { const r = ranksOf(s, ctl, sw.candId); return r ? rankLines(r.run, r.general, MON[ctl.boss] ? MON[ctl.boss].name : null) : ''; })()}</div></div><div style="height:14px"></div><div class="rows">` +
           (sw.people || []).map((p) => `<div class="row swp ${who && p.name === who.name ? 'best' : ''}"><div><div class="n">${esc(p.name)}${p.me ? ' <span class="dim" style="font-weight:500">(you)</span>' : ''}</div>` +
-            `<div class="t">${(() => { const r = ranksOf(s, ctl, p.id); return r ? `${p.me ? 'your' : 'their'} ${esc(p.mon)}: ${esc(r.runGrade).toLowerCase()} this run (${standing(r.run)}), ${esc(r.generalGrade).toLowerCase()} in general · ` : ''; })()}${esc((p.why || []).join(' · ') || '')}</div>${(p.betterVs && p.betterVs.length) || (p.worseVs && p.worseVs.length) ? '<div class="t">' + (p.betterVs.length ? '<span style="color:var(--green)">Better against:</span> ' + esc(p.betterVs.join(', ')) : '') + (p.betterVs.length && p.worseVs.length ? ' · ' : '') + (p.worseVs.length ? '<span style="color:#ff8a8a">Worse against:</span> ' + esc(p.worseVs.join(', ')) : '') + '</div>' : ''}</div><div class="verdict v${p.word.replace(/ /g, '')}">${esc(p.word)}</div></div>`).join('') + '</div>';
+            `<div class="t">${(() => { const r = ranksOf(s, ctl, p.id); return r ? `${p.me ? 'your' : 'their'} ${esc(p.mon)}: ${esc(r.runGrade).toLowerCase()} this run (${standing(r.run)}), ${esc(r.generalGrade).toLowerCase()} in general · ` : ''; })()}${esc((p.why || []).join(' · ') || '')}</div>${(p.betterVs && p.betterVs.length) || (p.worseVs && p.worseVs.length) ? '<div class="t">' + (p.betterVs.length ? '<span style="color:var(--green)">Better against:</span> ' + esc(fewOf(p.betterVs)) : '') + (p.betterVs.length && p.worseVs.length ? '<br>' : '') + (p.worseVs.length ? '<span style="color:#ff8a8a">Worse against:</span> ' + esc(fewOf(p.worseVs)) : '') + (p.lineNote ? '<br><i>' + esc(p.lineNote) + '</i>' : '') + '</div>' : ''}</div><div class="verdict v${p.word.replace(/ /g, '')}">${esc(p.word)}</div></div>`).join('') + '</div>';
       } else h = waiting(sw.why);
     } else if (scr === 'items' && s.encounter && s.encounter.offer) {
       const it = computeItems(Object.assign({}, s, { encounter: { offer: s.encounter.offer.filter(Boolean), visit: s.encounter.visit } }), ctl, data, j.memo);
@@ -417,6 +417,7 @@ function orderLine(fs) {
     (fs.field.length ? `<div class="order"><span class="lab">Field</span>${modChips(fs.field)}</div>` : '');
 }
 // two standings among all rentals: for this run (boss and route) and in general; "top 10%" reads better than a raw score
+const fewOf = (a) => a.slice(0, 3).join(', ') + (a.length > 3 ? ` and ${a.length - 3} more` : '');
 const standing = (p) => (p >= 50 ? `top ${Math.max(1, 100 - p)}%` : `bottom ${Math.max(1, p)}%`);
 function rankLines(run, gen, boss) {
   const line = (label, p) => p == null ? '' : `<div class="rl"><span>${label}</span><b class="g${gradeOf(p).toLowerCase()}">${gradeOf(p)}</b><i>${standing(p)}</i></div>`;
