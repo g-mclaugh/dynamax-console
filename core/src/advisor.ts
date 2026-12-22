@@ -499,6 +499,12 @@ export class Advisor {
       const fresh = gain >= 3 && even < 0 && !hurt;
       if (fresh) why.push(`${displayName(cur)} is ahead at full health: this swap only buys fresh HP`);
       else if (!plan.healNext && m.hp === 'green' && gain >= 3 && even < 3) why.push('their Pokémon is a little hurt, which is most of the gain');
+      // not worth a swap: don't list "matches up better" as if it were a reason to take it
+      if (gain < 3 || (source === 'claim' && !hurt && even < 0) || (source === 'claim' && !hurt && even < 3 && gain < (source === 'claim' ? 8 : 6))) {
+        for (let k = 0; k < why.length; k++) {
+          if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(' matches up better against ', ' is a little better against ') + ', but not by enough to be worth the swap';
+        }
+      }
       return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, why };
     });
     // Only people can choose; the CPU decides at random

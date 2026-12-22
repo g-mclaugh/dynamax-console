@@ -866,6 +866,11 @@ var DMX = (() => {
         const fresh = gain >= 3 && even < 0 && !hurt;
         if (fresh) why.push(`${displayName(cur)} is ahead at full health: this swap only buys fresh HP`);
         else if (!plan.healNext && m.hp === "green" && gain >= 3 && even < 3) why.push("their Pok\xE9mon is a little hurt, which is most of the gain");
+        if (gain < 3 || source === "claim" && !hurt && even < 0 || source === "claim" && !hurt && even < 3 && gain < (source === "claim" ? 8 : 6)) {
+          for (let k = 0; k < why.length; k++) {
+            if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(" matches up better against ", " is a little better against ") + ", but not by enough to be worth the swap";
+          }
+        }
         return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, why };
       });
       const eligible = rows.filter((r) => r.member.kind !== "cpu").sort((a, b) => b.gain - a.gain);
