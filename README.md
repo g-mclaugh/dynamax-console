@@ -94,19 +94,20 @@ To stop, close the black window (or press Ctrl+C in it).
 The console learns what each Pokémon looks like on the map. These are the ones it has (the console's **Silhouettes progress** panel shows the same, including what your own PC has learnt):
 
 <!-- silhouette-progress:start -->
-**205 of 226 Pokémon have at least one silhouette (91%)**, 834 pictures in all. Without one the console can only guess that Pokémon from its type.
+**209 of 226 Pokémon have at least one silhouette (92%)**, 907 pictures in all. Without one the console can only guess that Pokémon from its type.
 
 | Pictures | Pokémon | |
 |---|---|---|
-| none | 21 | needed most |
-| 1-2 | 66 | one more would help |
-| 3-5 | 89 | fine |
-| 6+ | 50 | plenty |
+| none | 17 | needed most |
+| 1-2 | 64 | one more would help |
+| 3-5 | 91 | fine |
+| 6+ | 54 | plenty |
 
 **By type** (the lair only names a predicted Pokémon once every Pokémon of that type has a silhouette):
 
 | Type | With silhouette | Still missing |
 |---|---|---|
+| Dark | 17 / 17 ✅ | - |
 | Dragon | 8 / 8 ✅ | - |
 | Fighting | 15 / 15 ✅ | - |
 | Ground | 25 / 25 ✅ | - |
@@ -114,27 +115,26 @@ The console learns what each Pokémon looks like on the map. These are the ones 
 | Rock | 16 / 16 ✅ | - |
 | Steel | 19 / 19 ✅ | - |
 | Bug | 17 / 18  | Orbeetle |
-| Dark | 16 / 17  | Galarian Linoone |
 | Fire | 13 / 14  | Talonflame |
 | Poison | 17 / 18  | Weezing |
+| Psychic | 21 / 22  | Orbeetle |
 | Electric | 19 / 21  | Lanturn, Manectric |
-| Psychic | 20 / 22  | Orbeetle, Swoobat |
+| Flying | 17 / 19  | Noctowl, Talonflame |
+| Grass | 20 / 22  | Cherrim, Gourgeist |
 | Fairy | 15 / 18  | Alcremie, Clefairy, Comfey |
-| Flying | 16 / 19  | Noctowl, Swoobat, Talonflame |
 | Ghost | 14 / 17  | Gourgeist, Jellicent, Polteageist |
-| Grass | 19 / 22  | Bellossom, Cherrim, Gourgeist |
-| Normal | 26 / 30  | Galarian Linoone, Linoone, Noctowl, Persian |
-| Water | 34 / 39  | Jellicent, Lanturn, Pyukumuku, Seaking, Vaporeon |
+| Normal | 27 / 30  | Linoone, Noctowl, Persian |
+| Water | 35 / 39  | Jellicent, Lanturn, Pyukumuku, Seaking |
 
-<details><summary>Missing (21)</summary>
+<details><summary>Missing (17)</summary>
 
-Alcremie, Bellossom, Cherrim, Clefairy, Comfey, Galarian Linoone, Gourgeist, Jellicent, Lanturn, Linoone, Manectric, Noctowl, Orbeetle, Persian, Polteageist, Pyukumuku, Seaking, Swoobat, Talonflame, Vaporeon, Weezing
+Alcremie, Cherrim, Clefairy, Comfey, Gourgeist, Jellicent, Lanturn, Linoone, Manectric, Noctowl, Orbeetle, Persian, Polteageist, Pyukumuku, Seaking, Talonflame, Weezing
 
 </details>
 
-<details><summary>Only 1-2 pictures (66)</summary>
+<details><summary>Only 1-2 pictures (64)</summary>
 
-Alolan Sandslash (1), Audino (1), Boldore (1), Bronzong (1), Butterfree (1), Cinccino (1), Ditto (1), Drednaw (1), Dugtrio (1), Durant (1), Grapploct (1), Haunter (1), Heatmor (1), Hitmontop (1), Lampent (1), Lickitung (1), Lilligant (1), Marowak (1), Miltank (1), Mr. Mime (1), Munchlax (1), Passimian (1), Relicanth (1), Salazzle (1), Tentacruel (1), Trevenant (1), Vileplume (1), Whimsicott (1), Alolan Marowak (2), Alolan Persian (2), Aurorus (2), Barraskewda (2), Beheeyem (2), Boltund (2), Bouffalant (2), Combusken (2), Crawdaunt (2), Doublade (2), Dragonair (2), Dunsparce (2), Duraludon (2), Eldegoss (2), Flygon (2), Heliolisk (2), Hitmonchan (2), Hitmonlee (2), Jynx (2), Kadabra (2), Klang (2), Lairon (2), Lopunny (2), Luxray (2), Magneton (2), Ninjask (2), Obstagoon (2), Piloswine (2), Porygon (2), Quagsire (2), Qwilfish (2), Ribombee (2), Rotom (2), Seismitoad (2), Skarmory (2), Skuntank (2), Torkoal (2), Wartortle (2)
+Alolan Sandslash (1), Audino (1), Bellossom (1), Bronzong (1), Butterfree (1), Ditto (1), Drednaw (1), Dugtrio (1), Durant (1), Galarian Linoone (1), Grapploct (1), Haunter (1), Hitmontop (1), Lampent (1), Lickitung (1), Lilligant (1), Miltank (1), Munchlax (1), Relicanth (1), Swoobat (1), Trevenant (1), Vaporeon (1), Whimsicott (1), Alolan Marowak (2), Alolan Persian (2), Aurorus (2), Barraskewda (2), Beheeyem (2), Boldore (2), Boltund (2), Bouffalant (2), Cinccino (2), Combusken (2), Crawdaunt (2), Doublade (2), Dunsparce (2), Duraludon (2), Eldegoss (2), Flygon (2), Heatmor (2), Hitmonchan (2), Hitmonlee (2), Kadabra (2), Klang (2), Lairon (2), Lopunny (2), Luxray (2), Magneton (2), Marowak (2), Mr. Mime (2), Obstagoon (2), Passimian (2), Piloswine (2), Quagsire (2), Qwilfish (2), Ribombee (2), Rotom (2), Salazzle (2), Seismitoad (2), Skarmory (2), Skuntank (2), Torkoal (2), Vileplume (2), Wartortle (2)
 
 </details>
 
