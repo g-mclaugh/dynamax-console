@@ -1208,7 +1208,7 @@ class Run:
         why = 'map type'
         if len(fit) > 1 and k is not None:
             # both forms fit the type (Mr. Mime / Galarian Mr. Mime on a Psychic spot): the spot's silhouette, when it is sure
-            sil = self.form_by_silhouette(fit, f, k)
+            sil = self.form_by_silhouette(fit, f, k) or self.form_by_silhouette(fit, f, k, GUESS_MIN, GUESS_LEAD)
             if sil:
                 fit, why = [sil], 'silhouette'
         if len(fit) == 1 and fit[0]['id'] != mon['id']:
@@ -1218,8 +1218,10 @@ class Run:
             return fit[0]
         return mon
 
-    def form_by_silhouette(self, forms, f, k):
-        """The form whose name the library gave spot (f, k) with a sure score (>= 0.78, 0.06 ahead of the other forms), else None."""
+    def form_by_silhouette(self, forms, f, k, bar=0.78, lead=0.06):
+        """The form whose name the library gave spot (f, k) with a sure score (>= 0.78, 0.06 ahead of the other forms), else None.
+        pick_form falls back to the looser guess bar (GUESS_MIN, GUESS_LEAD) when the forms share a type: the alternative is the
+        first form in the dex (Dec 22: Blue-Striped Basculin, read at 70%, was saved as Red-Striped)."""
         try:
             lair = ((bridge_snapshot() or {}).get('map') or {}).get('lair') or {}
             g = (lair.get('spots') or [])[f][k] or []
@@ -1237,7 +1239,7 @@ class Run:
             return None
         top = max(best, key=best.get)
         rest = max([v for i, v in best.items() if i != top], default=0)
-        if best[top] >= 0.78 and best[top] - rest >= 0.06:
+        if best[top] >= bar and best[top] - rest >= lead:
             return next(m for m in forms if m['id'] == top)
         return None
 
@@ -1259,9 +1261,11 @@ class Run:
         has = [x for x in forms if any(re.sub(r'[^a-z]', '', n.lower()) == mv for n in x['moves'])]
         if len(has) == 1 and has[0]['id'] != self.foe:
             event('foe_form', name=cur['name'], was=self.foe, now=has[0]['id'], why='used ' + m.group(2))
-            self.foe = has[0]['id']
+            old, self.foe = self.foe, has[0]['id']
             if self.fight_no:
                 self.foes[str(self.fight_no)] = self.foe
+                # the silhouette saved under the first-guess form moves to the right one
+                threading.Thread(target=relabel, args=(self.fight_no, old, self.foe), daemon=True).start()
 
     def see_glow(self, img):
         """Once everyone has voted, the game rings the chosen fight's cloud with light for a moment (it pulses during
