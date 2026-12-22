@@ -853,6 +853,8 @@ var DMX = (() => {
     adviseSwap(candId, team, plan, source) {
       const cand = this.mon(candId);
       const vc = this.value(cand, 1, plan, this.ppOf(cand));
+      const poolV = this.fullHealthPool(plan);
+      const pct = (v) => 100 * poolV.filter((x) => x < v).length / Math.max(1, poolV.length);
       const rows = team.filter((m) => m.mon).map((m) => {
         const cur = withItem(this.mon(m.mon), m.item);
         const pp = this.memberPP(m);
@@ -863,26 +865,36 @@ var DMX = (() => {
         const even = vc - this.value(cur, 1, plan, pp) * statusFactor(m.status);
         const hurt = !plan.healNext && (m.hp === "red" || m.hp === "fainted" || m.hp === "yellow" && (plan.hearts ?? 4) <= 2);
         const gain = vc - cv;
-        const fresh = gain >= 3 && even < 0 && !hurt;
+        const curFull = this.value(cur, 1, plan, pp) * statusFactor(m.status);
+        const base = this.value(cur, 1, plan) * statusFactor(m.status);
+        const pg = pct(base + (vc - curFull)) - pct(base);
+        const fresh = gain >= 3 && pg < 2 && !hurt;
         if (fresh) why.push(`${displayName(cur)} is ahead at full health: this swap only buys fresh HP`);
         else if (!plan.healNext && m.hp === "green" && gain >= 3 && even < 3) why.push("their Pok\xE9mon is a little hurt, which is most of the gain");
-        if (gain < 3 || source === "claim" && !hurt && even < 0 || source === "claim" && !hurt && even < 3 && gain < (source === "claim" ? 8 : 6)) {
+        if (source === "claim" ? hurt ? gain < 3 : pg < 2 : gain < 3) {
           for (let k = 0; k < why.length; k++) {
             if (/ matches up better against /.test(why[k])) why[k] = why[k].replace(" matches up better against ", " is a little better against ") + ", but not by enough to be worth the swap";
           }
         }
-        return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, why };
+        const score = hurt ? (gain >= 8 ? 5 : gain >= 3 ? 2 : 0) + gain / 1e3 : pg;
+        return { member: m, cur, curValue: cv, newValue: vc, gain, even, fresh, hurt, pg, score, why };
       });
-      const eligible = rows.filter((r) => r.member.kind !== "cpu").sort((a, b) => b.gain - a.gain);
-      const need = source === "claim" ? 8 : 6;
+      const key = (r) => source === "claim" ? r.score : r.gain;
+      const eligible = rows.filter((r) => r.member.kind !== "cpu").sort((a, b) => key(b) - key(a));
       const top = eligible[0];
-      let verdict = !top ? "none" : top.gain >= need ? "take" : top.gain >= 3 ? "maybe" : "pass";
-      const urgent = !!top && top.hurt;
-      if ((verdict === "take" || verdict === "maybe") && top && source === "claim" && !urgent) {
-        if (top.even < 0) verdict = "pass";
-        else if (verdict === "take" && top.even < 3) verdict = "maybe";
+      let verdict = !top ? "none" : source === "claim" ? top.score >= 5 ? "take" : top.score >= 2 ? "maybe" : "pass" : top.gain >= 6 ? "take" : top.gain >= 3 ? "maybe" : "pass";
+      return { cand, rows: rows.sort((a, b) => key(b) - key(a)), eligible, verdict, top };
+    }
+    fhp = /* @__PURE__ */ new Map();
+    /** every rental's worth at full health under this exact plan (hearts included): what the card's percentile grades are measured against */
+    fullHealthPool(plan) {
+      const key = `${(plan.bossAlt && plan.bossAlt.length > 1 ? plan.bossAlt : [plan.boss]).map((b) => b.id).join("+")}|${plan.next?.mon ?? ""}|${plan.next?.type ?? ""}|${plan.legendNext ? 1 : 0}|${plan.allies}|${plan.humans}|${plan.hearts ?? ""}|${plan.fightsLeft ?? ""}`;
+      let got = this.fhp.get(key);
+      if (!got) {
+        got = this.pool.map((m) => this.value(m, 1, plan));
+        this.fhp.set(key, got);
       }
-      return { cand, rows: rows.sort((a, b) => b.gain - a.gain), eligible, verdict, top };
+      return got;
     }
     pv = /* @__PURE__ */ new Map();
     /** Every rental's worth (full HP and PP) for what is still to come, best first. Cached per plan. */

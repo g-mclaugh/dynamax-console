@@ -333,6 +333,8 @@ function ranksOf(s, ctl, id) {
 }
 const gradeOf = (pct) => (pct == null ? '' : pct >= 90 ? 'Excellent' : pct >= 75 ? 'Great' : pct >= 55 ? 'Good' : pct >= 35 ? 'Fair' : 'Weak');
 // what a swap's gain means, in words
+// swap rows carry percentile points gained (pg) at full health, or the HP-based gain when badly hurt: one scale, same cutoffs as the verdict
+const swapWord = (x) => (x.fresh ? 'only fresh HP' : x.score >= 5 ? 'clear upgrade' : x.score >= 2 ? 'slight upgrade' : x.score > -2 ? 'about even' : 'worse');
 const gainWord = (g) => (g >= 8 ? 'clear upgrade' : g >= 3 ? 'slight upgrade' : g > -3 ? 'about even' : 'worse');
 
 // The fight: what to do this turn, with the move rows' screen positions so the overlay can mark them.
@@ -707,16 +709,16 @@ function computeSwap(s, ctl, data, foes) {
   { const n0 = s.fight_no || 0, e0 = LAST_ROUTE && LAST_ROUTE.events && LAST_ROUTE.events[n0]; if (e0 && e0.event === 'berries') plan.healNext = true; }
   const r = adv.adviseSwap(cand.id, team, plan, 'claim');
   const mine = r.rows.find((x) => x.member.kind === 'me');
-  res.ok = true; res.name = cand.name; res.verdict = r.verdict; res.gain = mine ? Math.round(mine.gain) : null; res.mineVerdict = mine && !mine.fresh && mine.gain >= 8 ? 'take' : mine && !mine.fresh && mine.gain >= 3 ? 'maybe' : 'pass';
+  res.ok = true; res.name = cand.name; res.verdict = r.verdict; res.gain = mine ? Math.round(mine.gain) : null; res.mineVerdict = mine && !mine.fresh && mine.score >= 5 ? 'take' : mine && !mine.fresh && mine.score >= 2 ? 'maybe' : 'pass';
   res.why = mine && mine.why && mine.why[0] || '';
   // only people choose (a CPU takes it at random): the one who gains most should take it, if anyone
   const myName = (s.pick && s.pick.players && s.pick.players[0]) || 'You';
   res.people = r.eligible.map((x) => ({ name: x.member.kind === 'me' ? myName : x.member.name || 'Teammate', me: x.member.kind === 'me', mon: adv.mon(x.member.mon).name, id: x.member.mon, gain: Math.round(x.gain),
-    word: x.fresh ? 'only fresh HP' : gainWord(x.gain), why: (x.why || []).slice(0, 2) }));
+    word: swapWord(x), why: (x.why || []).slice(0, 2) }));
   res.whyList = mine && mine.why ? mine.why.slice(0, 3) : [];
   const top = r.eligible[0];
   res.candId = cand.id;
-  res.who = top && !top.fresh && (r.verdict === 'take' || (r.verdict === 'maybe' && top.gain > 0)) ? { name: top.member.kind === 'me' ? myName : top.member.name || 'Teammate', me: top.member.kind === 'me', gain: Math.round(top.gain), close: r.verdict !== 'take' } : null;
+  res.who = top && !top.fresh && (r.verdict === 'take' || (r.verdict === 'maybe' && top.score > 0)) ? { name: top.member.kind === 'me' ? myName : top.member.name || 'Teammate', me: top.member.kind === 'me', gain: Math.round(top.gain), word: swapWord(top), close: r.verdict !== 'take' } : null;
   // a scientist next on the route: whoever takes it would trade it straight away if most rentals beat it, so taking it is pointless
   const n = s.fight_no || 0, ev = LAST_ROUTE && LAST_ROUTE.events && LAST_ROUTE.events[n];
   if (res.who && top && ev && ev.event === 'scientist') {
