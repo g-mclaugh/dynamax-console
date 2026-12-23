@@ -380,10 +380,24 @@ function drawNow(s) {
       h = `<div style="display:flex;align-items:center;gap:16px"><div style="font-size:54px">${won ? '🏆' : '🎒'}</div><div><div class="hero" style="font-size:34px;margin:0">${won ? 'Boss caught!' : 'Choose one to keep'}</div>` +
         `<div class="dim" style="font-size:16px">The game shows no shiny marker: compare each one's colours.</div></div></div><div style="height:14px"></div>` +
         `<div class="caught">${got.map((n) => { const g = (s.genders || {})[n] || ((s.mon_gender || {})[F[n]] || null), fem = g === 'f'; return `<div class="cg ${n === '4' ? 'cgb' : ''}"><div class="cn">${n === '4' ? 'BOSS' : 'FIGHT ' + n} · ${esc(fullName(MON[F[n]]))} ${formBtns(F[n], n)}${g ? ` <span style="color:${fem ? '#ff6b8a' : '#5aa9ff'}">${fem ? '♀' : '♂'}</span>` : ''}</div>` +
-          `<div class="pair"><div>${spr(F[n], 96, false, fem)}<span>regular</span></div><div>${spr(F[n], 96, true, fem)}<span class="sh">✨ shiny</span></div></div></div>`; }).join('') || '<div class="dim">No catches read this run.</div>'}</div>`;
+          `<div class="pair"><div>${spr(F[n], 96, false, fem)}<span>regular</span></div><div>${spr(F[n], 96, true, fem)}<span class="sh">✨ shiny</span></div></div></div>`; }).join('') || '<div class="dim">No catches read this run.</div>'}</div>` + (() => {
+        const pa = pathAdvice(won, s.route && s.route.hearts, s.fight_no);
+        return `<div class="card ${pa.keep ? 'best' : ''}" style="margin-top:12px;display:block"><div style="font-size:20px;font-weight:700">${pa.keep ? '🔁' : '🆕'} ${esc(pa.head)}</div><div style="font-size:15px;margin-top:4px">${esc(pa.why)}</div>` +
+          `<div class="dim" style="font-size:13px;margin-top:6px">If one of them is shiny, claim it and ignore this. ${pa.keep ? 'Quitting without saving three times in a row starts costing Dynite Ore; finishing one run clears it. Other players may still pick differently, so the replay can differ.' : 'Finishing a run also clears any quit penalty.'}</div></div>`;
+      })();
     } else h = waiting(scr === 'boss_pick' ? 'Choose the legendary you are hunting.' : 'Waiting for a screen to advise on…');
   } catch (e) { h = `<div class="bad">advice failed: ${esc(e.message)}</div>`; }
   setHTML($('nowTag'), tag); setHTML($('now'), h); fitNow();
+}
+// end of the run: keep this exact path (close the game without saving) or claim a Pokémon and take a new path?
+// Rules (Gamer Guides, Dynamax Adventures overview): the game saves automatically after a run; closing it first undoes the run.
+// Three resets in a row start costing Dynite Ore, and finishing (saving) a run clears that. NOT verified: that a replay repeats the
+// same rentals, items and swaps (Garrett's report); NPC picks can still differ. A saved legendary path only guarantees the boss.
+function pathAdvice(won, hearts, fights) {
+  const h = hearts == null ? null : hearts;
+  if (won && (h == null || h >= 3)) return { keep: true, head: 'Keep this path', why: `You beat the boss${h != null ? ` with ${h} of 4 hearts left` : ''}, so it has room to spare. If none of these is shiny, close the game without saving and play the same path again: same rentals, items and swaps.` };
+  if (won) return { keep: false, head: 'Claim one and take a new path', why: `You beat the boss, but with ${h} of 4 hearts left that was close. Replaying it risks a loss, so claim a Pokémon and start a fresh run.` };
+  return { keep: false, head: 'Claim one and take a new path', why: `You lost${fights ? ' in fight ' + fights : ''}, so this path is not worth repeating. Keep the best one you caught and start a fresh run.` };
 }
 // one fixed-size card per side, so every name fits and both sides look the same: sprite, form, name, types, HP
 // the other forms of a Pokemon (Mr. Mime / Galarian Mr. Mime): a button to say the console read the wrong one
