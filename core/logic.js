@@ -696,7 +696,9 @@ function computeSwap(s, ctl, data, foes) {
   // console told the other player to take it)
   const plan = teamPlan(s, ctl, adv), team = buildTeam(s, ctl, adv);
   if (!cand) { res.why = 'Foe of this fight not known.'; return res; }
-  const takenBy = s.swap && s.swap.taken_by;
+  // your Pokémon already is the one on offer (you just took it, and the page has not heard yet): the choice is made, never compare it with itself
+  const meNow = (team.find((m) => m.kind === 'me') || {}).mon;
+  const takenBy = (s.swap && s.swap.taken_by) || (meNow && meNow === cand.id && !(s.swap && s.swap.mine === cand.id) ? ((s.pick && s.pick.players && s.pick.players[0]) || 'You') : null);
   if (takenBy) {
     // already decided ("Gamey decided to take the newly caught Claydol"): the team has changed, so don't advise again
     const myName0 = (s.pick && s.pick.players && s.pick.players[0]) || '';

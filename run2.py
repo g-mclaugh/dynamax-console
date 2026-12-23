@@ -723,6 +723,10 @@ class Run:
             self.take_pend = None
             if not getattr(self, 'swap_keep', False):
                 self.set_me(tp[1], 'swap screen: you took it', fresh=True)
+                pl0 = self.pick.get('players') or []
+                self.swap_taken = self.my_name or (pl0[0] if pl0 else 'You')      # the choice stays made after your Pokemon changes
+                if self.swap:
+                    self.swap = dict(self.swap, taken_by=self.swap_taken)
         phantom = self.fight_no > 0 and not self.foes.get(str(self.fight_no)) and not self.foe
         # some captures flicker between the draft and 'other' (Dec 12: a friend's draft did, and a second of fake "draft" follows
         # "Communicating..." and the catch in fights): a draft is real once it is most of the frames over the last 3 s
@@ -1701,6 +1705,17 @@ class Run:
             return True
         return False
 
+    def swap_view(self):
+        """The swap state for the page. Once you have chosen "I want to swap" (the take is pending for 1.5 s, then your
+        Pokemon becomes the new one) the choice is made: say so at once, so the card never compares the new Pokemon with itself."""
+        sw = self.swap
+        if not sw or sw.get('taken_by') or getattr(self, 'swap_keep', False):
+            return sw
+        if getattr(self, 'take_pend', None) and self.take_pend[1] == sw.get('new'):
+            pl = self.pick.get('players') or []
+            return dict(sw, taken_by=self.my_name or (pl[0] if pl else 'You'))
+        return sw
+
     # the state the pages read (same shape as run.py's, so core/logic.js works unchanged) ------------------------------------
     def snapshot(self, bstate):
         v = self.view
@@ -1727,7 +1742,7 @@ class Run:
                              me_down=self.me_down(), down=sorted(self.down)),
                   route=dict(b.get('route') or dict(labels=[]), hearts=self.hearts()), map=b.get('map'), party=self.party(b),
                   encounter=dict(kind='backpacker', offer=self.items, cursor=v.get('cursor'), visit=getattr(self, 'item_visits', 1)) if screen == 'items' and self.items else b.get('encounter'),
-                  swap=self.swap, catch=None, sil_checks=self.sil_checks, genders=self.genders, mon_gender=self.mon_gender, lobby=self.lobby, results=self.results,
+                  swap=self.swap_view(), catch=None, sil_checks=self.sil_checks, genders=self.genders, mon_gender=self.mon_gender, lobby=self.lobby, results=self.results,
                   phase='scientist' if screen == 'scientist' else self.phase,
                   taken=[self.chosen.get(str(f)) for f in range(3)], glow=[self.glow.get(str(f)) for f in range(3)])   # (screen was already turned into 'scientist' above: run 10 showed nothing)
         rh = (b.get('route') or {}).get('hearts')
