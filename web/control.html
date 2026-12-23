@@ -227,7 +227,7 @@
       <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
         <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
       </section>
-      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
+      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode: still aims to beat the boss, but among routes almost as good it picks the one that meets the most Pokémon the silhouette library cannot name for sure yet">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section>
     </div>
@@ -358,7 +358,7 @@ function drawNow(s) {
             const guessId = oo && oo.guess && Object.values(MON).find((m) => fullName(m).toLowerCase() === oo.guess.toLowerCase() || m.name.toLowerCase() === oo.guess.toLowerCase());
             const si = (r.stepInfo || {})[f], tip = si ? `team strength ${si.strength}/100${si.event ? ', ' + si.event + ' before it' : ''}` : '';
             return `<div class="card ${f === r.row ? 'best' : ''}" title="${esc(tip)}"><div class="rk" style="font-size:16px;width:70px">${f === 3 ? 'BOSS' : 'FIGHT ' + (f + 1)}${si ? `<div class="dim" style="font-size:12px;font-weight:600;letter-spacing:0">team ${si.strength}</div>` : ''}</div>` +
-              (f === 3 ? (bossId ? monBlock(bossId, 48) : `<div class="mon"><div class="mystery" style="align-items:center"><div class="q" style="width:48px;height:48px;font-size:30px">?</div><span class="dim">mystery boss (${(s.bosses || []).length} possible)</span></div></div>`) : guessId ? monBlock(guessId.id, 48) : `<div class="mon"><div class="sub">${oo ? tchip(oo.type) : '?'}</div><span class="dim">species unknown</span></div>`) + '</div>';
+              (f === 3 ? (bossId ? monBlock(bossId, 48) : `<div class="mon"><div class="mystery" style="align-items:center"><div class="q" style="width:48px;height:48px;font-size:30px">?</div><span class="dim">mystery boss (${(s.bosses || []).length} possible)</span></div></div>`) : guessId ? monBlock(guessId.id, 48) : `<div class="mon"><div class="sub">${oo ? tchip(oo.type) : '?'}</div><span class="dim">species unknown${oo && ctl.training && oo.learn > 0.5 ? ' · to learn' : ''}</span></div>`) + '</div>';
           }).join('') + '</div>' + ((r.routeWhy || []).length ? `<div class="dim why" title="${esc(r.routeWhy.join(' · '))}"><b style="color:var(--text,#fff)">Why:</b> ${esc(r.routeWhy.join(' · '))}</div>` : '') + (r.bossNote ? `<div class="dim" style="margin-top:6px;font-size:14px">${esc(r.bossNote)}</div>` : '') +
           ((r.pinned || []).some((x) => x != null) ? `<div style="margin-top:6px;font-size:14px;color:#ffb020">📌 Planned through the fight you pinned on the map (tap it again to undo).</div>` : `<div class="dim" style="margin-top:6px;font-size:13px">Going another way? Tap that fight on the map and the route re-plans through it.</div>`) + unsureBox(r);
       } else if (r && r.ok && r.source === 'types') {
@@ -523,6 +523,10 @@ function drawSide(s) {
   setHTML($('bossChips'), bl.map((b) => `<button class="boss ${ctl.boss === b ? 'on' : ''}" data-b="${b}">${spr(b, 72, false)}${esc(MON[b] ? MON[b].name : b)}</button>`).join('') || '<div class="dim">Read from the boss list, or choose below.</div>');
   opts($('boss'), data.bosses, ctl.boss || '', ctl.boss_unknown ? '? unknown boss' : '— choose the boss —');
   $('bossUnk').classList.toggle('on', !!ctl.boss_unknown);
+  $('trainBtn').classList.toggle('on', !!ctl.training); $('trainBtn').textContent = ctl.training ? 'Training: on' : 'Training: off';
+  { const tn = $('trainNote'), pr = mapRes && mapRes.ok && mapRes.source === 'map' ? mapRes.predicted : null;
+    tn.style.display = ctl.training || pr ? '' : 'none';
+    tn.textContent = (pr ? `This map: ${pr.sure} of ${pr.total} fight spots named for sure by the library. ` : '') + (ctl.training ? 'Training is on: routes within about 10% of the best score are ranked by how much they teach.' : ''); }
   if (document.activeElement !== $('game')) $('game').value = ctl.game || '';
   // the boss's type by hand (the map's "strong X-type reaction" can be misread): plans against every legendary of that type
   const bt = $('bossType'), btv = ctl.boss_type || '', autoT = s.boss_type_auto;
@@ -669,6 +673,7 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.form) { post({ foe_form: t.dataset.form, fight: +t.dataset.fight }); return; }
   if (t.dataset.b) post(ctl.boss === t.dataset.b ? { boss: null } : { boss: t.dataset.b, boss_unknown: false });
+  else if (t.id === 'trainBtn') post({ training: !ctl.training });
   else if (t.id === 'bossUnk') post(ctl.boss_unknown ? { boss_unknown: false } : { boss: null, boss_unknown: true });
   else if (t.dataset.h) post({ humans: +t.dataset.h });
   else if (t.dataset.real) { const r = Object.assign({}, ctl.real || {}), k = kindsOf(j.state, ctl).find((x) => x.name === t.dataset.real); r[t.dataset.real] = !(k && k.kind === 'human'); post({ real: r }); }

@@ -28,7 +28,7 @@ function buildStages(s, ctl) {
     for (let k = 0; k < ROW_SIZES[f]; k++) {
       const c = r.length === ROW_SIZES[f] ? r[k] : null;
       const over = ctl.types && ctl.types[f + ',' + k];
-      const o = { type: over || (c ? lc(c.type) : null), x: c ? c.x : null, mon: null, event: null, links: [], linkEvents: {} };
+      const o = { type: over || (c ? lc(c.type) : null), x: c ? c.x : null, mon: null, event: null, links: [], linkEvents: {}, learn: f < 3 && (over || c) ? 1 : 0 };
       if (f < 3 && L && L.links && L.links.length === 3 && L.links[f] && L.links[f].length === ROW_SIZES[f]) {
         o.links = L.links[f][k].slice();
         o.cross = !!(L.cross || []).some((x) => x.sources.some(([ff, kk]) => ff === f && kk === k));
@@ -45,6 +45,9 @@ function buildStages(s, ctl) {
     g = g.filter((x) => { const ids = DMX_NAMES[lc(x.name)] || []; return !o.type || !ids.length || ids.some((id) => { const mm = advisor && advisor.mon(id); return !mm || mm.types.map(lc).includes(o.type); }); });
     if (!g.length) return;
     const top = g[0], second = g[1];
+    // training mode: how much fighting here would teach the library (0 = already predicted for sure, 1 = nothing usable)
+    const sure = !!(L.cover && L.cover[o.type] && top.score >= 0.92 && (!second || top.score - second.score >= 0.06));
+    o.learn = sure ? 0 : 1 - 0.5 * Math.max(0, Math.min(1, (top.score - 0.6) / 0.32));
     // only declare a species on the route when the library holds a silhouette of every rental of this type and the match is very likely right (>= 0.92 with a 0.06 lead: 97% right in leave-one-out on the library, 0.95 was 100% but named only 1 spot in 10)
     // (a wrong species steers the route); lower guesses still show in the silhouette list and battle log
     if (L.cover && L.cover[o.type] && top.score >= 0.92 && (!second || top.score - second.score >= 0.06)) {
@@ -126,6 +129,18 @@ function matchLive(labels, stages, prefRow) {
   return out;
 }
 
+// Training mode (Garrett, Dec 23): still beat the boss, but among the routes within TRAIN_SLACK of the best score, take the one that
+// meets the most Pokémon the silhouette library cannot yet name for sure (a fight is the only way it learns one).
+const TRAIN_SLACK = 0.10;
+function applyTraining(adviseMap, stages, row) {
+  const learnOf = (c) => c.pick.reduce((n, k, f) => n + (f >= row && f < 3 && k >= 0 && stages[f].options[k] ? stages[f].options[k].learn || 0 : 0), 0);
+  const top = adviseMap.best, floor = top.score * (1 - TRAIN_SLACK);
+  const pool = adviseMap.combos.filter((c) => c.score >= floor).map((c) => ({ c, l: learnOf(c) }));
+  pool.sort((a, b) => (Math.abs(a.l - b.l) > 0.05 ? b.l - a.l : b.c.score - a.c.score));
+  const pick = pool[0] || { c: top, l: learnOf(top) };
+  return { combo: pick.c, learn: pick.l, topScore: top.score, topLearn: learnOf(top), changed: pick.c !== top };
+}
+
 function compute(s, ctl, data, foes) {
   foes = foes || {};
   const adv = getAdvisor(data);
@@ -201,6 +216,14 @@ function compute(s, ctl, data, foes) {
         res.bossNote = `Boss not known: planned against ${cands.length} ${lc(cands[0].types.find((t) => cands.every((c) => c.types.includes(t))) || '')}-type legendaries (best average across them; ${favour} rank this route first).`;
       }
     } else adviseMap = adv.adviseMap({ stages, battle: Math.max(1, row), fightDone: row > 0, team, plan, hearts: plan.hearts });
+    if (ctl.training && adviseMap && adviseMap.best && adviseMap.combos && adviseMap.combos.length) {
+      const t = applyTraining(adviseMap, stages, row);
+      res.training = { learn: Math.round(t.learn * 10) / 10, topLearn: Math.round(t.topLearn * 10) / 10, topScore: Math.round(t.topScore), changed: t.changed };
+      if (t.changed) {
+        adviseMap.best = t.combo;
+        // the fork's per-path scores keep meaning "best route through it": the training pick is the one that may sit below them
+      }
+    }
     if (adviseMap && adviseMap.best) {
       res.ok = true; res.source = 'map';
       res.best = adviseMap.best;
@@ -215,7 +238,9 @@ function compute(s, ctl, data, foes) {
       }
       LAST_ROUTE = { path: res.path, stages, chosen: res.chosen };
       res.nodes = matchLive(live, stages, row);
-      res.stages = stages.map((st) => st.options.map((o) => ({ type: o.type, links: o.links, guess: o.monGuess || null })));
+      res.stages = stages.map((st) => st.options.map((o) => ({ type: o.type, links: o.links, guess: o.monGuess || null, learn: o.learn || 0 })));
+      // how many of the 9 fight spots the library already names for sure (the goal: all of them, right after the map scroll)
+      res.predicted = { sure: stages.slice(0, 3).reduce((n, st) => n + st.options.filter((o) => o.type && !o.learn).length, 0), total: stages.slice(0, 3).reduce((n, st) => n + st.options.filter((o) => o.type).length, 0) };
       res.score = Math.round(adviseMap.best.score);
       // why this route: the team's strength in each fight ahead, the encounters on it, and how the next-best path at the fork compares
       try {
@@ -228,7 +253,10 @@ function compute(s, ctl, data, foes) {
         if (adviseMap.fork >= 0) { const bk = res.path[adviseMap.fork]; for (const [k, sc] of res.byOption) if (k !== bk && (!alt || sc > alt.score)) alt = { k, score: sc }; }
         // short: it sits under the route cards and must fit the Right now card (Garrett, Dec 12: it ran off the card)
         const why = [];
-        why.push(alt ? `score ${res.score} vs ${optName(adviseMap.fork, alt.k)} ${Math.round(alt.score)}` : `score ${res.score}, the only way on`);
+        if (res.training && res.training.changed) why.push(`training pick: score ${res.score} (the top route scores ${res.training.topScore}) but it meets ${Math.max(1, Math.round(res.training.learn - res.training.topLearn))} more Pokémon the library can't name yet`);
+        else if (res.training) why.push(res.training.learn > 0 ? `training: this is also the best route; it meets ${Math.round(res.training.learn)} Pokémon the library can't name yet` : 'training: nothing left to learn on the way');
+        if (res.training && res.training.changed) { /* the comparison below would contradict the training pick */ }
+        else why.push(alt ? `score ${res.score} vs ${optName(adviseMap.fork, alt.k)} ${Math.round(alt.score)}` : `score ${res.score}, the only way on`);
         if (steps.length > 1) {
           const hard = steps.reduce((a, b2) => (b2.strength < a.strength ? b2 : a));
           why.push(`toughest: ${hard.title} vs ${hard.foe} (team ${Math.round(hard.strength)})`);

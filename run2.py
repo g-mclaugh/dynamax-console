@@ -386,7 +386,7 @@ BOSS_TYPES = ['normal', 'fire', 'water', 'grass', 'electric', 'ice', 'fighting',
 # Kyogre, Dialga/Palkia, Xerneas/Yveltal, Tornadus/Thundurus, Reshiram/Zekrom, Solgaleo/Lunala. Ultra Beasts are left in both.
 GAME_ONLY = {'sword': {'Ho-Oh', 'Latios', 'Groudon', 'Dialga', 'Xerneas', 'Tornadus', 'Reshiram', 'Solgaleo'},
              'shield': {'Lugia', 'Latias', 'Kyogre', 'Palkia', 'Yveltal', 'Thundurus', 'Zekrom', 'Lunala'}}
-DEFAULT = dict(me=None, boss=None, boss_unknown=False, boss_type=None, game=None, humans=1, real={}, allies=[None, None, None], types={}, chosen=[], row=None)
+DEFAULT = dict(me=None, boss=None, boss_unknown=False, boss_type=None, game=None, humans=1, real={}, allies=[None, None, None], types={}, chosen=[], row=None, training=False)
 
 
 class Run:
