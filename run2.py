@@ -575,11 +575,9 @@ class Run:
                 self.ctl.update(types={}, chosen=[], row=None, boss=None)
                 self.bosses, self.boss_unknown = [], True
                 self.save_ctl()
-        if prev == 'swap' and kind != 'swap' and self.swap and self.swap.get('new') and self.view.get('last_swap_cursor') == 0 \
-                and not getattr(self, 'swap_keep', False):
-            # left on "I want to swap Pokemon!": you took it, once the swap screen stays gone (it can flicker, Dec 12: your Pokemon
-            # flipped Araquanid/Seaking a dozen times and so did the swap advice) and no "You all decided to keep" came
-            self.take_pend = (time.time(), self.swap['new'])
+        # Leaving the swap screen with the cursor on "I want to swap" is NOT taken as taking it (Garrett, Dec 23: when the time runs out
+        # the game keeps your Pokemon, and a timeout looks the same as pressing A). It counts as taken only when the game says so
+        # ("X decided to take the newly caught Y", got_swap) or sends your new Pokemon out ("Go! Y!" corrects self.me).
         if kind == 'swap':
             self.take_pend = None
         if prev == 'boss_list' and kind != 'boss_list':

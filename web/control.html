@@ -231,7 +231,7 @@
       <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
         <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div id="trainPop"><div class="dim" id="trainPopT" style="font-size:13px;margin-bottom:6px"></div><select id="trainSel"></select></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
       </section>
-      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode: still aims to beat the boss, but among routes almost as good it picks the one that meets the most Pokémon the silhouette library cannot name for sure yet">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
+      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode (tap again for "learn first", a wider band): still aims to beat the boss, but among routes almost as good it picks the one that meets the most Pokémon the silhouette library cannot name for sure yet">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section>
     </div>
@@ -528,10 +528,10 @@ function drawSide(s) {
   setHTML($('bossChips'), bl.map((b) => `<button class="boss ${ctl.boss === b ? 'on' : ''}" data-b="${b}">${spr(b, 72, false)}${esc(MON[b] ? MON[b].name : b)}</button>`).join('') || '<div class="dim">Read from the boss list, or choose below.</div>');
   opts($('boss'), data.bosses, ctl.boss || '', ctl.boss_unknown ? '? unknown boss' : '— choose the boss —');
   $('bossUnk').classList.toggle('on', !!ctl.boss_unknown);
-  $('trainBtn').classList.toggle('on', !!ctl.training); $('trainBtn').textContent = ctl.training ? 'Training: on' : 'Training: off';
+  $('trainBtn').classList.toggle('on', !!ctl.training); $('trainBtn').textContent = ctl.training === 'max' ? 'Training: learn first' : ctl.training ? 'Training: on' : 'Training: off';
   { const tn = $('trainNote'), pr = mapRes && mapRes.ok && mapRes.source === 'map' ? mapRes.predicted : null;
     tn.style.display = ctl.training || pr ? '' : 'none';
-    tn.textContent = (pr ? `This map: ${pr.sure} of ${pr.total} fight spots named for sure by the library. ` : '') + (ctl.training ? 'Training is on: routes within about 10% of the best score are ranked by how much they teach.' : ''); }
+    tn.textContent = (pr ? `This map: ${pr.sure} of ${pr.total} fight spots named for sure by the library. ` : '') + (ctl.training === 'max' ? 'Learn first: routes within about 30% of the best score are ranked by how much they teach.' : ctl.training ? 'Training is on: routes within about 10% of the best score are ranked by how much they teach.' : ''); }
   if (document.activeElement !== $('game')) $('game').value = ctl.game || '';
   // the boss's type by hand (the map's "strong X-type reaction" can be misread): plans against every legendary of that type
   const bt = $('bossType'), btv = ctl.boss_type || '', autoT = s.boss_type_auto;
@@ -692,7 +692,7 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.form) { post({ foe_form: t.dataset.form, fight: +t.dataset.fight }); return; }
   if (t.dataset.b) post(ctl.boss === t.dataset.b ? { boss: null } : { boss: t.dataset.b, boss_unknown: false });
-  else if (t.id === 'trainBtn') post({ training: !ctl.training });
+  else if (t.id === 'trainBtn') post({ training: !ctl.training ? true : ctl.training === true ? 'max' : false });
   else if (t.id === 'bossUnk') post(ctl.boss_unknown ? { boss_unknown: false } : { boss: null, boss_unknown: true });
   else if (t.dataset.h) post({ humans: +t.dataset.h });
   else if (t.dataset.real) { const r = Object.assign({}, ctl.real || {}), k = kindsOf(j.state, ctl).find((x) => x.name === t.dataset.real); r[t.dataset.real] = !(k && k.kind === 'human'); post({ real: r }); }
