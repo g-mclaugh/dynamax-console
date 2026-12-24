@@ -9,14 +9,24 @@ function load(slackFrom) {
 }
 const data = JSON.parse(rd('../data.json')), L = JSON.parse(rd('./lair.fixture.json'))[0].input;
 const rows = L.types.slice(0, 3).map((r) => r.map((t, i) => ({ type: t, x: 100 + i * 200 }))); rows.push([{ type: 'x', x: 0 }]);
-function run(compute, training) {
+function run(compute, training, ctlX = {}, lairX = {}) {
   const spots = rows.slice(0, 3).map((r, f) => r.map((cl, k) => { const m = data.rentals.find((x) => x.types.map((t) => t.toLowerCase()).includes(cl.type)); return m ? [{ name: m.name, score: (f + k) % 2 ? 0.95 : 0.65 }, { name: 'zzz', score: 0.2 }] : []; }));
   const cover = {}; L.types.slice(0, 3).flat().forEach((t) => (cover[t] = true));
-  const s = { screen: 'route', fight_no: 0, map: { rows }, lair: { links: L.links.slice(0, 3), spots, cover }, route: { hearts: 4, labels: [] }, bosses: [data.bosses[0].id], pick: { players: ['me'], picks: {} }, party: [] };
-  return compute(s, { me: data.rentals[0].id, boss: data.bosses[0].id, humans: 1, real: {}, allies: [null, null, null], types: {}, chosen: [], training }, data, {});
+  const s = { screen: 'route', fight_no: 0, map: { rows }, lair: { links: L.links.slice(0, 3), spots, cover, ...lairX }, route: { hearts: 4, labels: [] }, bosses: [data.bosses[0].id], pick: { players: ['me'], picks: {} }, party: [] };
+  return compute(s, { me: data.rentals[0].id, boss: data.bosses[0].id, humans: 1, real: {}, allies: [null, null, null], types: {}, chosen: [], training, ...ctlX }, data, {});
 }
 test('training off: no training info; the best route is unchanged', () => { const r = run(load(), false); assert.equal(r.training, undefined); assert.ok(r.predicted.total > 0); });
 test('training on, normal slack: score stays within 10% of the top route', () => { const r = run(load(), true); assert.ok(r.score >= r.training.topScore * 0.9 - 1); });
 test('training on, wide slack: picks a route that teaches more and says so', () => {
   const r = run(load('0.9'), true); assert.ok(r.training.changed && r.training.learn > r.training.topLearn); assert.match(r.routeWhy.join(' '), /training pick/);
+});
+test('a Pokémon you name for a spot counts as known, and shows as its suspect', () => {
+  const compute = load(), base = run(compute, true);
+  const f = base.stages[0].findIndex((o) => o.type), type = base.stages[0][f].type;
+  const m = data.rentals.find((x) => x.types.map((t) => t.toLowerCase()).includes(type));
+  const name = ((m.form || '') + ' ' + m.name).trim().toLowerCase();
+  const named = run(compute, true, { guessFix: { ['0,' + f]: m.id } }, { depth: { [name]: 3 } });
+  assert.equal(named.stages[0][f].suspect.by, 'you'); assert.equal(named.stages[0][f].learn, 0);
+  const thin = run(compute, true, { guessFix: { ['0,' + f]: m.id } }, { depth: {} });
+  assert.equal(thin.stages[0][f].learn, 1);
 });

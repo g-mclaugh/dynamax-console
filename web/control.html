@@ -227,7 +227,7 @@
       <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
         <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
       </section>
-      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode: still aims to beat the boss, but among routes almost as good it picks the one that meets the most Pokémon the silhouette library cannot name for sure yet">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
+      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode: still aims to beat the boss, but among routes almost as good it picks the one that meets the most Pokémon the silhouette library cannot name for sure yet">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="trainSpots" style="display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section>
     </div>
@@ -482,7 +482,7 @@ function drawMap(s) {
     const t = f === 3 ? null : types[f][k];
     const p = pos(f, k), isBest = p.best, taken = p.taken, gone = p.gone;
     const met = taken && j.foes && MON[j.foes[String(f + 1)]];
-    const g = met ? fullName(met) : res && res.stages && res.stages[f] && res.stages[f][k] && res.stages[f][k].guess;
+    const g = met ? fullName(met) : res && res.stages && res.stages[f] && res.stages[f][k] && (res.stages[f][k].guess || (ctl.training && res.stages[f][k].suspect ? res.stages[f][k].suspect.name + '?' : null));
     const boss = f === 3 && (s.bosses || []).length <= 1 ? MON[(s.bosses || [])[0] || ctl.boss] : null;
     const bg = f === 3 ? 'linear-gradient(180deg,#5a1730,#2a0d1a)' : t ? `linear-gradient(180deg,${TCOL[t]},${TCOL[t]}99)` : '#252a3d';
     const pin = f < 3 && (ctl.chosen || [])[f] === k;
@@ -524,6 +524,18 @@ function drawSide(s) {
   opts($('boss'), data.bosses, ctl.boss || '', ctl.boss_unknown ? '? unknown boss' : '— choose the boss —');
   $('bossUnk').classList.toggle('on', !!ctl.boss_unknown);
   $('trainBtn').classList.toggle('on', !!ctl.training); $('trainBtn').textContent = ctl.training ? 'Training: on' : 'Training: off';
+  { // Training spots: the suspected Pokémon at each spot, and a way to say it is something else
+    const ts = $('trainSpots'), st = mapRes && mapRes.ok && mapRes.source === 'map' ? mapRes.stages : null;
+    ts.style.display = ctl.training && st ? '' : 'none';
+    if (ctl.training && st) setHTML(ts, [0, 1, 2].map((f) => (st[f] || []).map((o, k) => {
+      if (!o.type) return '';
+      const fx = (ctl.guessFix || {})[f + ',' + k] || '', sus = o.suspect;
+      const list = data.rentals.filter((m) => (m.types || []).map((t) => t.toLowerCase()).includes(o.type)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+      const auto = sus && sus.by === 'library' ? `auto: ${sus.name} (${Math.round(sus.score * 100)}%)` : 'auto: no suspect';
+      return `<div class="fix"><span class="l">${f + 1}${'ABCD'[k]} ${esc(o.type)}</span><select data-gf="${f},${k}" style="min-width:0;flex:1"><option value="">${esc(auto)}</option>` +
+        list.map((m) => `<option value="${m.id}" ${m.id === fx ? 'selected' : ''}>${esc(fullName(m))}</option>`).join('') + `</select><span class="dim" style="font-size:13px">${o.learn > 0.5 ? 'to learn' : o.learn > 0 ? 'reinforce' : 'known'}</span></div>`;
+    }).join('')).join(''));
+  }
   { const tn = $('trainNote'), pr = mapRes && mapRes.ok && mapRes.source === 'map' ? mapRes.predicted : null;
     tn.style.display = ctl.training || pr ? '' : 'none';
     tn.textContent = (pr ? `This map: ${pr.sure} of ${pr.total} fight spots named for sure by the library. ` : '') + (ctl.training ? 'Training is on: routes within about 10% of the best score are ranked by how much they teach.' : ''); }
@@ -685,6 +697,7 @@ document.addEventListener('click', (e) => {
   else if (t.id === 'diagBtn') saveDiag();
   else if (t.id === 'scanBtn') { const b = $('lairBox'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; }
 });
+document.addEventListener('change', (e) => { const g = e.target.dataset && e.target.dataset.gf; if (!g) return; const fx = Object.assign({}, ctl.guessFix || {}); if (e.target.value) fx[g] = e.target.value; else delete fx[g]; post({ guessFix: fx }); });
 $('me').onchange = (e) => post({ me: e.target.value || null });
 $('bossType').onchange = (e) => post({ boss_type: e.target.value || null });
 $('game').onchange = (e) => post({ game: e.target.value || null });

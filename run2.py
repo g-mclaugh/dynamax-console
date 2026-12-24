@@ -120,6 +120,12 @@ def library_cover():
     return _COVER['val']
 
 
+def library_depth():
+    """{species name, lower case: how many silhouettes the library holds of it} (training mode: 3 are enough)."""
+    lib = getattr(BSTATE['state'], 'lib', None)
+    return {k.lower(): len(v) for k, v in lib.items.items()} if lib is not None else {}
+
+
 def _type_lists():
     """Datalists of rental names by type, and a script that gives each silhouette's box the list of its spot's type."""
     import html
@@ -386,7 +392,7 @@ BOSS_TYPES = ['normal', 'fire', 'water', 'grass', 'electric', 'ice', 'fighting',
 # Kyogre, Dialga/Palkia, Xerneas/Yveltal, Tornadus/Thundurus, Reshiram/Zekrom, Solgaleo/Lunala. Ultra Beasts are left in both.
 GAME_ONLY = {'sword': {'Ho-Oh', 'Latios', 'Groudon', 'Dialga', 'Xerneas', 'Tornadus', 'Reshiram', 'Solgaleo'},
              'shield': {'Lugia', 'Latias', 'Kyogre', 'Palkia', 'Yveltal', 'Thundurus', 'Zekrom', 'Lunala'}}
-DEFAULT = dict(me=None, boss=None, boss_unknown=False, boss_type=None, game=None, humans=1, real={}, allies=[None, None, None], types={}, chosen=[], row=None, training=False)
+DEFAULT = dict(me=None, boss=None, boss_unknown=False, boss_type=None, game=None, humans=1, real={}, allies=[None, None, None], types={}, chosen=[], row=None, training=False, guessFix={})
 
 
 class Run:
@@ -531,7 +537,7 @@ class Run:
     def patch(self, p):
         with self.lock:
             if p.get('new_run'):
-                self.ctl.update(types={}, chosen=[], row=None, boss_type=None)
+                self.ctl.update(types={}, chosen=[], row=None, boss_type=None, guessFix={})
                 self.new_run()
             for k in DEFAULT:
                 if k in p:
@@ -1752,7 +1758,7 @@ class Run:
         if isinstance(st['map'], dict) and isinstance(st['map'].get('lair'), dict):
             # which types the silhouette library covers completely (a silhouette of every rental of that type): only then may a guess be
             # trusted enough to put a Pokemon on the route (logic.js)
-            st['map'] = dict(st['map'], lair=dict(st['map']['lair'], cover=library_cover()))
+            st['map'] = dict(st['map'], lair=dict(st['map']['lair'], cover=library_cover(), depth=library_depth()))
         if isinstance(st['map'], dict):
             # the map reader keeps re-reading the rows each time the map shows, and a later, zoomed view can shift them (fight 1's
             # Normal path once showed as Fire): keep the first full read of this run (taken while the map is on screen)

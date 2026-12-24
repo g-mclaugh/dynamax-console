@@ -48,6 +48,7 @@ function buildStages(s, ctl) {
     // training mode: how much fighting here would teach the library (0 = already predicted for sure, 1 = nothing usable)
     const sure = !!(L.cover && L.cover[o.type] && top.score >= 0.92 && (!second || top.score - second.score >= 0.06));
     o.learn = sure ? 0 : 1 - 0.5 * Math.max(0, Math.min(1, (top.score - 0.6) / 0.32));
+    if (top.score >= 0.6 && (!second || top.score - second.score >= 0.06)) o.suspect = { name: top.name, score: top.score, by: 'library' };   // the guess the battle log uses
     // only declare a species on the route when the library holds a silhouette of every rental of this type and the match is very likely right (>= 0.92 with a 0.06 lead: 97% right in leave-one-out on the library, 0.95 was 100% but named only 1 spot in 10)
     // (a wrong species steers the route); lower guesses still show in the silhouette list and battle log
     if (L.cover && L.cover[o.type] && top.score >= 0.92 && (!second || top.score - second.score >= 0.06)) {
@@ -55,6 +56,19 @@ function buildStages(s, ctl) {
       if (m) { o.mon = m; o.monGuess = top.name; }
     }
   }));
+  // training mode: Pokémon you named by hand for a spot (Training spots panel) count as known; how much a fight would still teach
+  // the library about it follows how many silhouettes of that species it holds (3 is enough)
+  const depth = (L && L.depth) || {};
+  const libName = (m) => ((m.form || '') + ' ' + m.name).trim();
+  const fixes = ctl.guessFix || {};
+  for (let f = 0; f < 3; f++) stages[f].options.forEach((o, k) => {
+    const id = fixes[f + ',' + k], m = id && advisor && advisor.mon(id);
+    if (!m) return;
+    const n = depth[lc(libName(m))] || depth[lc(m.name)] || 0;
+    o.suspect = { name: libName(m), score: 1, by: 'you' };
+    o.mon = id; o.monGuess = libName(m);
+    o.learn = Math.max(0, 1 - n / 3);
+  });
   // an encounter past a crossroads is read once (ks = the fights feeding it): it lies on every one of their routes to path j
   if (L && L.events) for (const e of L.events) for (const k of e.ks || [e.k]) {
     const o = stages[e.f] && stages[e.f].options[k];
@@ -133,7 +147,19 @@ function matchLive(labels, stages, prefRow) {
 // meets the most Pokémon the silhouette library cannot yet name for sure (a fight is the only way it learns one).
 const TRAIN_SLACK = 0.10;
 function applyTraining(adviseMap, stages, row) {
-  const learnOf = (c) => c.pick.reduce((n, k, f) => n + (f >= row && f < 3 && k >= 0 && stages[f].options[k] ? stages[f].options[k].learn || 0 : 0), 0);
+  // a suspected Pokémon counts once per route (fighting it at one spot teaches the library the same silhouette as at another)
+  const learnOf = (c) => {
+    const seen = new Map(); let n = 0;
+    c.pick.forEach((k, f) => {
+      const o = f >= row && f < 3 && k >= 0 ? stages[f].options[k] : null;
+      if (!o || !o.learn) return;
+      if (!o.suspect) { n += o.learn; return; }
+      const key = lc(o.suspect.name);
+      seen.set(key, Math.max(seen.get(key) || 0, o.learn));
+    });
+    for (const v of seen.values()) n += v;
+    return n;
+  };
   const top = adviseMap.best, floor = top.score * (1 - TRAIN_SLACK);
   const pool = adviseMap.combos.filter((c) => c.score >= floor).map((c) => ({ c, l: learnOf(c) }));
   pool.sort((a, b) => (Math.abs(a.l - b.l) > 0.05 ? b.l - a.l : b.c.score - a.c.score));
@@ -238,7 +264,7 @@ function compute(s, ctl, data, foes) {
       }
       LAST_ROUTE = { path: res.path, stages, chosen: res.chosen };
       res.nodes = matchLive(live, stages, row);
-      res.stages = stages.map((st) => st.options.map((o) => ({ type: o.type, links: o.links, guess: o.monGuess || null, learn: o.learn || 0 })));
+      res.stages = stages.map((st) => st.options.map((o) => ({ type: o.type, links: o.links, guess: o.monGuess || null, learn: o.learn || 0, suspect: o.suspect || null })));
       // how many of the 9 fight spots the library already names for sure (the goal: all of them, right after the map scroll)
       res.predicted = { sure: stages.slice(0, 3).reduce((n, st) => n + st.options.filter((o) => o.type && !o.learn).length, 0), total: stages.slice(0, 3).reduce((n, st) => n + st.options.filter((o) => o.type).length, 0) };
       res.score = Math.round(adviseMap.best.score);
