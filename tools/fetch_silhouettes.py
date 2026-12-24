@@ -11,9 +11,11 @@ Maintainer: fetch the silhouettes that consoles uploaded by themselves (the revi
 Same review gate as zips attached to issues: nothing joins the library before you confirmed it.
 """
 import argparse
+import io
 import json
 import os
 import urllib.request
+import zipfile
 
 BASE = 'https://pokeutilities.com/api/silhouettes/queue'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,13 +47,21 @@ def main():
                 os.remove(os.path.join(INBOX, f))
         return
     ids = json.loads(call(a.base))['queue']
+    bad = []
     for i in ids:
         path = os.path.join(INBOX, i + '.zip')
+        if os.path.exists(path) and not zipfile.is_zipfile(path):
+            os.remove(path)                            # an earlier download that was cut short or was an error page: fetch it again
         if not os.path.exists(path):
+            data = call('%s/%s' % (a.base, i))
+            if not zipfile.is_zipfile(io.BytesIO(data)):
+                bad.append(i)
+                print('NOT A ZIP: %s (%d bytes, starts %r): skipped; the server holds it as it is' % (i, len(data), data[:80]))
+                continue
             with open(path, 'wb') as fh:
-                fh.write(call('%s/%s' % (a.base, i)))
+                fh.write(data)
         print('fetched', path)
-    print('%d waiting' % len(ids))
+    print('%d waiting, %d not usable' % (len(ids), len(bad)))
 
 
 if __name__ == '__main__':

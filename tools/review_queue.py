@@ -17,6 +17,7 @@ fetch_silhouettes.py --done and silhouette_progress.py by hand; their output is 
 """
 import argparse
 import glob
+import zipfile
 import html
 import json
 import os
@@ -153,6 +154,15 @@ def review_page():
         return page('Review queue', '<h2 class="bad">Could not download the queue</h2><pre>%s</pre><p>Reload this page to try again.</p>' %
                     html.escape(log))
     zips = inbox()
+    broken = [z for z in zips if not zipfile.is_zipfile(z)]
+    for z in broken:      # a download that is not a zip (cut short, an error page): park it so the page still opens; fetch again on reload
+        try:
+            os.replace(z, z + '.bad')
+        except OSError:
+            pass
+    zips = [z for z in zips if z not in broken]
+    if broken:
+        log += '\n\nNot zips, set aside as .bad in exports/inbox: ' + ', '.join(os.path.basename(z) for z in broken)
     items = review_silhouettes.collect(zips) if zips else []
     if not items:
         if zips:      # only pictures the library already has: nothing to decide, take them off the queue
