@@ -94,14 +94,14 @@ To stop, close the black window (or press Ctrl+C in it).
 The console learns what each Pokémon looks like on the map. These are the ones it has (the console's **Silhouettes progress** panel shows the same, including what your own PC has learnt):
 
 <!-- silhouette-progress:start -->
-**210 of 226 Pokémon have at least one silhouette (93%)**, 1038 pictures in all. Without one the console can only guess that Pokémon from its type.
+**215 of 226 Pokémon have at least one silhouette (95%)**, 1169 pictures in all. Without one the console can only guess that Pokémon from its type.
 
 | Pictures | Pokémon | |
 |---|---|---|
-| none | 16 | needed most |
-| 1-2 | 48 | one more would help |
-| 3-5 | 85 | fine |
-| 6+ | 77 | plenty |
+| none | 11 | needed most |
+| 1-2 | 37 | one more would help |
+| 3-5 | 79 | fine |
+| 6+ | 99 | plenty |
 
 **By type** (the lair only names a predicted Pokémon once every Pokémon of that type has a silhouette):
 
@@ -115,26 +115,26 @@ The console learns what each Pokémon looks like on the map. These are the ones 
 | Rock | 16 / 16 ✅ | - |
 | Steel | 19 / 19 ✅ | - |
 | Bug | 17 / 18  | Orbeetle |
+| Fairy | 17 / 18  | Whimsicott |
 | Fire | 13 / 14  | Talonflame |
+| Ghost | 16 / 17  | Polteageist |
 | Poison | 17 / 18  | Weezing |
 | Psychic | 21 / 22  | Orbeetle |
 | Electric | 19 / 21  | Lanturn, Manectric |
 | Flying | 17 / 19  | Noctowl, Talonflame |
-| Ghost | 15 / 17  | Gourgeist, Polteageist |
-| Fairy | 15 / 18  | Alcremie, Clefairy, Whimsicott |
-| Grass | 19 / 22  | Cherrim, Gourgeist, Whimsicott |
-| Normal | 27 / 30  | Linoone, Noctowl, Persian |
-| Water | 36 / 39  | Lanturn, Pyukumuku, Seaking |
+| Grass | 20 / 22  | Cherrim, Whimsicott |
+| Normal | 28 / 30  | Linoone, Noctowl |
+| Water | 37 / 39  | Lanturn, Seaking |
 
-<details><summary>Missing (16)</summary>
+<details><summary>Missing (11)</summary>
 
-Alcremie, Cherrim, Clefairy, Gourgeist, Lanturn, Linoone, Manectric, Noctowl, Orbeetle, Persian, Polteageist, Pyukumuku, Seaking, Talonflame, Weezing, Whimsicott
+Cherrim, Lanturn, Linoone, Manectric, Noctowl, Orbeetle, Polteageist, Seaking, Talonflame, Weezing, Whimsicott
 
 </details>
 
-<details><summary>Only 1-2 pictures (48)</summary>
+<details><summary>Only 1-2 pictures (37)</summary>
 
-Audino (1), Bellossom (1), Butterfree (1), Comfey (1), Ditto (1), Drednaw (1), Dugtrio (1), Galarian Linoone (1), Grapploct (1), Haunter (1), Lampent (1), Lickitung (1), Lilligant (1), Miltank (1), Relicanth (1), Swoobat (1), Alolan Marowak (2), Aurorus (2), Barraskewda (2), Beheeyem (2), Bouffalant (2), Bronzong (2), Cinccino (2), Combusken (2), Dunsparce (2), Duraludon (2), Durant (2), Flygon (2), Hitmonlee (2), Hitmontop (2), Jellicent (2), Kadabra (2), Lairon (2), Luxray (2), Magneton (2), Marowak (2), Mr. Mime (2), Munchlax (2), Obstagoon (2), Passimian (2), Piloswine (2), Quagsire (2), Ribombee (2), Rotom (2), Salazzle (2), Trevenant (2), Vaporeon (2), Wartortle (2)
+Alcremie (1), Audino (1), Bellossom (1), Butterfree (1), Clefairy (1), Comfey (1), Drednaw (1), Dugtrio (1), Galarian Linoone (1), Grapploct (1), Lampent (1), Lickitung (1), Lilligant (1), Persian (1), Relicanth (1), Alolan Marowak (2), Aurorus (2), Barraskewda (2), Beheeyem (2), Bouffalant (2), Bronzong (2), Cinccino (2), Ditto (2), Dunsparce (2), Flygon (2), Gourgeist (2), Hitmontop (2), Jellicent (2), Kadabra (2), Marowak (2), Miltank (2), Mr. Mime (2), Piloswine (2), Ribombee (2), Swoobat (2), Trevenant (2), Wartortle (2)
 
 </details>
 
