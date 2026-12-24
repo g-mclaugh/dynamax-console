@@ -155,7 +155,7 @@ Offline or server down: nothing is lost, press it again later.
 
 **Training mode** (the *Training* button in the same panel): the console still plans to beat the boss, but among routes whose score is
 within about 10% of the best it takes the one that meets the most Pokémon the library cannot name for sure yet (a fight is the only way
-it learns one). The panel also shows how many of the map's fight spots the library named for sure, which is the number to push up.
+it learns one). With Training on, each upcoming fight on the lair map shows its suspected Pokémon and a ✎ badge: tap it to name the Pokémon yourself if you know it. The panel also shows how many of the map's fight spots the library named for sure, which is the number to push up.
 
 To save space the console tidies up after itself: once the server has the extra views of a Pokémon it sent, it deletes its own
 copies (the named silhouettes it guesses with stay), and it keeps the map screenshots of only your last 10 runs (`bridge\map_frames`).

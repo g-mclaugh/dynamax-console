@@ -163,6 +163,10 @@
   .node.pin{outline:3px dashed #ffb020;outline-offset:4px}
   .node.gone{opacity:.28;filter:grayscale(.7)}
   .node .mk{position:absolute;top:-12px;right:-10px;background:#fff;color:#000;border-radius:999px;font-size:13px;font-weight:900;padding:2px 7px;line-height:16px}
+  .node .ed{position:absolute;bottom:-12px;right:-10px;background:#fff;color:#000;border-radius:999px;font-size:13px;font-weight:900;padding:2px 7px;line-height:16px;cursor:pointer}
+  .node .ed.you{background:#ffb020}
+  #trainPop{position:absolute;z-index:6;transform:translate(-50%,0);background:#161a2c;border:1px solid #39405c;border-radius:12px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.6);display:none;width:220px}
+  #trainPop select{width:100%}
   .node .mk.won{background:#22e06b;color:#062}
   .node .mk.lost{background:#ff2d55;color:#fff;font-size:15px}
   .node .mk.fight{background:#f2c14e;color:#3a2600;animation:p 1.2s ease-in-out infinite}
@@ -225,9 +229,9 @@
     </div>
     <div class="col">
       <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
-        <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
+        <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div id="trainPop"><div class="dim" id="trainPopT" style="font-size:13px;margin-bottom:6px"></div><select id="trainSel"></select></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
       </section>
-      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode: still aims to beat the boss, but among routes almost as good it picks the one that meets the most Pokémon the silhouette library cannot name for sure yet">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="trainSpots" style="display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
+      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode: still aims to beat the boss, but among routes almost as good it picks the one that meets the most Pokémon the silhouette library cannot name for sure yet">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section>
     </div>
@@ -482,13 +486,14 @@ function drawMap(s) {
     const t = f === 3 ? null : types[f][k];
     const p = pos(f, k), isBest = p.best, taken = p.taken, gone = p.gone;
     const met = taken && j.foes && MON[j.foes[String(f + 1)]];
-    const g = met ? fullName(met) : res && res.stages && res.stages[f] && res.stages[f][k] && (res.stages[f][k].guess || (ctl.training && res.stages[f][k].suspect ? res.stages[f][k].suspect.name + '?' : null));
+    const g = met ? fullName(met) : res && res.stages && res.stages[f] && res.stages[f][k] && (res.stages[f][k].guess || (ctl.training && res.stages[f][k].suspect ? res.stages[f][k].suspect.name + (res.stages[f][k].suspect.by === 'you' ? '' : '?') : null));
     const boss = f === 3 && (s.bosses || []).length <= 1 ? MON[(s.bosses || [])[0] || ctl.boss] : null;
     const bg = f === 3 ? 'linear-gradient(180deg,#5a1730,#2a0d1a)' : t ? `linear-gradient(180deg,${TCOL[t]},${TCOL[t]}99)` : '#252a3d';
     const pin = f < 3 && (ctl.chosen || [])[f] === k;
     nodes += `<div class="node ${f === 3 ? 'boss' : ''} ${isBest ? 'best' : ''} ${taken ? 'taken' : ''} ${gone ? 'gone' : ''} ${pin ? 'pin' : ''}" ${f < 3 ? `data-pf="${f}" data-pk="${k}" title="${f < cur ? 'Tap: this is the path we took' : 'Tap: plan the route through this fight (tap again to undo)'}"` : ''} style="left:${p.x}px;top:${p.y}px;background:${bg}">` +
       (f === 3 ? `<div style="display:flex;align-items:center;justify-content:center;gap:6px">${boss ? spr(boss.id, 44, false) : ''}<div class="ty">${boss ? esc(boss.name) : (s.bosses || []).length > 1 ? '? MYSTERY' : 'BOSS'}</div></div>` :
         `<div class="ty">${t ? `<img src="types/${t}.png" alt="">${t}` : '?'}</div>${g ? `<div class="g">${esc(g)}</div>` : ''}`) +
+      (ctl.training && f < 3 && f >= cur && t ? `<span class="ed ${(ctl.guessFix || {})[f + ',' + k] ? 'you' : ''}" data-ed="${f},${k}" data-x="${p.x}" data-y="${p.y}" data-t="${t}" title="Training: name the Pokémon at this spot">✎</span>` : '') +
       (pin && f >= cur ? '<span class="mk" style="background:#ffb020;color:#000">📌</span>' : '') +
       (taken || (f === 3 && R[4]) ? mark(R[f + 1]) : isBest && f === cur ? '<span class="mk" style="background:#22e06b">GO</span>' : '') + '</div>';
   }
@@ -524,18 +529,6 @@ function drawSide(s) {
   opts($('boss'), data.bosses, ctl.boss || '', ctl.boss_unknown ? '? unknown boss' : '— choose the boss —');
   $('bossUnk').classList.toggle('on', !!ctl.boss_unknown);
   $('trainBtn').classList.toggle('on', !!ctl.training); $('trainBtn').textContent = ctl.training ? 'Training: on' : 'Training: off';
-  { // Training spots: the suspected Pokémon at each spot, and a way to say it is something else
-    const ts = $('trainSpots'), st = mapRes && mapRes.ok && mapRes.source === 'map' ? mapRes.stages : null;
-    ts.style.display = ctl.training && st ? '' : 'none';
-    if (ctl.training && st) setHTML(ts, [0, 1, 2].map((f) => (st[f] || []).map((o, k) => {
-      if (!o.type) return '';
-      const fx = (ctl.guessFix || {})[f + ',' + k] || '', sus = o.suspect;
-      const list = data.rentals.filter((m) => (m.types || []).map((t) => t.toLowerCase()).includes(o.type)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
-      const auto = sus && sus.by === 'library' ? `auto: ${sus.name} (${Math.round(sus.score * 100)}%)` : 'auto: no suspect';
-      return `<div class="fix"><span class="l">${f + 1}${'ABCD'[k]} ${esc(o.type)}</span><select data-gf="${f},${k}" style="min-width:0;flex:1"><option value="">${esc(auto)}</option>` +
-        list.map((m) => `<option value="${m.id}" ${m.id === fx ? 'selected' : ''}>${esc(fullName(m))}</option>`).join('') + `</select><span class="dim" style="font-size:13px">${o.learn > 0.5 ? 'to learn' : o.learn > 0 ? 'reinforce' : 'known'}</span></div>`;
-    }).join('')).join(''));
-  }
   { const tn = $('trainNote'), pr = mapRes && mapRes.ok && mapRes.source === 'map' ? mapRes.predicted : null;
     tn.style.display = ctl.training || pr ? '' : 'none';
     tn.textContent = (pr ? `This map: ${pr.sure} of ${pr.total} fight spots named for sure by the library. ` : '') + (ctl.training ? 'Training is on: routes within about 10% of the best score are ranked by how much they teach.' : ''); }
@@ -679,7 +672,21 @@ async function drawDamage() {
   setHTML($('dmgChk'), `<div title="${esc(tip)}"><div>Damage check · normal ${fx(DMG.factors.normal, DMG.counts.normal)} · Max ${fx(DMG.factors.max, DMG.counts.max)}</div><div>Last: ${esc(last.move)}${last.conds.length ? ' (' + esc(last.conds.join(', ')) + ')' : ''} projected ${pc(last.predicted)}, actual ${pc(last.actual)}${last.skip ? ' (' + esc(last.skip) + ')' : ''}</div></div>`);
 }
 
+function closePop() { $('trainPop').style.display = 'none'; }
 document.addEventListener('click', (e) => {
+  const ed = e.target.closest('.ed[data-ed]');
+  if (ed) {
+    const [f, k] = ed.dataset.ed.split(','), key = f + ',' + k, o = mapRes && mapRes.stages && mapRes.stages[f] && mapRes.stages[f][k], sus = o && o.suspect;
+    const pop = $('trainPop'), sel = $('trainSel');
+    const list = data.rentals.filter((m) => (m.types || []).map((x) => x.toLowerCase()).includes(ed.dataset.t)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+    sel.dataset.key = key;
+    sel.innerHTML = `<option value="">${esc(sus && sus.by === 'library' ? `auto: ${sus.name} (${Math.round(sus.score * 100)}%)` : 'auto: no suspect')}</option>` + list.map((m) => `<option value="${m.id}" ${m.id === (ctl.guessFix || {})[key] ? 'selected' : ''}>${esc(fullName(m))}</option>`).join('');
+    $('trainPopT').textContent = `Spot ${+f + 1}${'ABCD'[k]} (${ed.dataset.t}): what is it?`;
+    const w = $('mapwrap').clientWidth;
+    pop.style.left = Math.max(115, Math.min(w - 115, +ed.dataset.x)) + 'px'; pop.style.top = (+ed.dataset.y + 26) + 'px'; pop.style.display = 'block';
+    e.stopPropagation(); return;
+  }
+  if (!e.target.closest('#trainPop')) closePop();
   const nd = e.target.closest('.node[data-pf]');
   if (nd) { const f = +nd.dataset.pf, k = +nd.dataset.pk, c = (ctl.chosen || []).slice(); while (c.length < 3) c.push(null); c[f] = c[f] === k ? null : k; post({ chosen: c }); return; }
   const t = e.target.closest('button'); if (!t) return;
@@ -697,7 +704,7 @@ document.addEventListener('click', (e) => {
   else if (t.id === 'diagBtn') saveDiag();
   else if (t.id === 'scanBtn') { const b = $('lairBox'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; }
 });
-document.addEventListener('change', (e) => { const g = e.target.dataset && e.target.dataset.gf; if (!g) return; const fx = Object.assign({}, ctl.guessFix || {}); if (e.target.value) fx[g] = e.target.value; else delete fx[g]; post({ guessFix: fx }); });
+$('trainSel').onchange = (e) => { const key = e.target.dataset.key, fx = Object.assign({}, ctl.guessFix || {}); if (e.target.value) fx[key] = e.target.value; else delete fx[key]; post({ guessFix: fx }); closePop(); };
 $('me').onchange = (e) => post({ me: e.target.value || null });
 $('bossType').onchange = (e) => post({ boss_type: e.target.value || null });
 $('game').onchange = (e) => post({ game: e.target.value || null });
