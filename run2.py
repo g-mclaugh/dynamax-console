@@ -572,7 +572,7 @@ class Run:
                 self.save_ctl()
             if self.fight_no > 0:
                 self.new_run()
-                self.ctl.update(types={}, chosen=[], row=None, boss=None)
+                self.ctl.update(types={}, chosen=[], row=None, boss=None, guessFix={})
                 self.bosses, self.boss_unknown = [], True
                 self.save_ctl()
         # Leaving the swap screen with the cursor on "I want to swap" is NOT taken as taking it (Garrett, Dec 23: when the time runs out
@@ -746,7 +746,7 @@ class Run:
             manual_new = manual_t > getattr(self, 'new_run_t', 0)      # named by hand since the last run began
             event('new_run', why='draft after fight %d' % self.fight_no)
             self.new_run()
-            self.ctl.update(types={}, chosen=[], row=None)
+            self.ctl.update(types={}, chosen=[], row=None, guessFix={})
             if time.time() - getattr(self, 'boss_list_t', 0) > 180 and not (manual_new and time.time() - manual_t < 900):
                 # no boss list this run (a friend's lobby): last run's boss means nothing now
                 self.ctl['boss'], self.bosses, self.boss_unknown = None, [], True

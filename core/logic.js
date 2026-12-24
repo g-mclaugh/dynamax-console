@@ -63,7 +63,8 @@ function buildStages(s, ctl) {
   const fixes = ctl.guessFix || {};
   for (let f = 0; f < 3; f++) stages[f].options.forEach((o, k) => {
     const id = fixes[f + ',' + k], m = id && advisor && advisor.mon(id);
-    if (!m) return;
+    // a Pokémon that cannot stand at a spot of this type is ignored (a name left over from an earlier map, or a slip)
+    if (!m || (o.type && !m.types.map(lc).includes(o.type))) return;
     const n = depth[lc(libName(m))] || depth[lc(m.name)] || 0;
     o.suspect = { name: libName(m), score: 1, by: 'you' };
     o.mon = id; o.monGuess = libName(m);

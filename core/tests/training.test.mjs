@@ -30,3 +30,10 @@ test('a Pokémon you name for a spot counts as known, and shows as its suspect',
   const thin = run(compute, true, { guessFix: { ['0,' + f]: m.id } }, { depth: {} });
   assert.equal(thin.stages[0][f].learn, 1);
 });
+test('a named Pokémon that cannot have the spot\'s type is ignored', () => {
+  const compute = load(), base = run(compute, true);
+  const f = base.stages[0].findIndex((o) => o.type), type = base.stages[0][f].type;
+  const wrong = data.rentals.find((x) => !x.types.map((t) => t.toLowerCase()).includes(type));
+  const r = run(compute, true, { guessFix: { ['0,' + f]: wrong.id } });
+  assert.notEqual((r.stages[0][f].suspect || {}).by, 'you');
+});

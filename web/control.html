@@ -683,7 +683,9 @@ document.addEventListener('click', (e) => {
     sel.innerHTML = `<option value="">${esc(sus && sus.by === 'library' ? `auto: ${sus.name} (${Math.round(sus.score * 100)}%)` : 'auto: no suspect')}</option>` + list.map((m) => `<option value="${m.id}" ${m.id === (ctl.guessFix || {})[key] ? 'selected' : ''}>${esc(fullName(m))}</option>`).join('');
     $('trainPopT').textContent = `Spot ${+f + 1}${'ABCD'[k]} (${ed.dataset.t}): what is it?`;
     const w = $('mapwrap').clientWidth;
-    pop.style.left = Math.max(115, Math.min(w - 115, +ed.dataset.x)) + 'px'; pop.style.top = (+ed.dataset.y + 26) + 'px'; pop.style.display = 'block';
+    const below = +ed.dataset.y + 26, up = +ed.dataset.y + 4 > $('mapwrap').clientHeight - 140;     // the bottom row opens upwards: the panel clips what sticks out
+    pop.style.left = Math.max(115, Math.min(w - 115, +ed.dataset.x)) + 'px'; pop.style.top = (up ? +ed.dataset.y - 30 : below) + 'px';
+    pop.style.transform = up ? 'translate(-50%,-100%)' : 'translate(-50%,0)'; pop.style.display = 'block';
     e.stopPropagation(); return;
   }
   if (!e.target.closest('#trainPop')) closePop();
