@@ -94,7 +94,7 @@ To stop, close the black window (or press Ctrl+C in it).
 The console learns what each Pokémon looks like on the map. These are the ones it has (the console's **Silhouettes progress** panel shows the same, including what your own PC has learnt):
 
 <!-- silhouette-progress:start -->
-**215 of 226 Pokémon have at least one silhouette (95%)**, 1169 pictures in all. Without one the console can only guess that Pokémon from its type.
+**215 of 226 Pokémon have at least one silhouette (95%)**, 1168 pictures in all. Without one the console can only guess that Pokémon from its type.
 
 | Pictures | Pokémon | |
 |---|---|---|
