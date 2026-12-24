@@ -143,9 +143,9 @@ function matchLive(labels, stages, prefRow) {
   return out;
 }
 
-// Training mode (Garrett, Dec 23): still beat the boss, but among the routes within TRAIN_SLACK of the best score, take the one that
+// Training mode (Garrett, Dec 23): the route is chosen for learning: of the routes within TRAIN_SLACK of the best score (1 = all), take the one that
 // meets the most Pokémon the silhouette library cannot yet name for sure (a fight is the only way it learns one).
-const TRAIN_SLACK = 0.10, TRAIN_SLACK_MAX = 0.30;   // ctl.training: true = balanced, 'max' = learn first
+const TRAIN_SLACK = 1;   // training picks the ROUTE for learning (any score); the fight advice stays about winning (Garrett, Dec 23)
 function applyTraining(adviseMap, stages, row, slack) {
   // a suspected Pokémon counts once per route (fighting it at one spot teaches the library the same silhouette as at another)
   const learnOf = (c) => {
@@ -164,11 +164,7 @@ function applyTraining(adviseMap, stages, row, slack) {
   const pool = adviseMap.combos.filter((c) => c.score >= floor).map((c) => ({ c, l: learnOf(c) }));
   pool.sort((a, b) => (Math.abs(a.l - b.l) > 0.05 ? b.l - a.l : b.c.score - a.c.score));
   const pick = pool[0] || { c: top, l: learnOf(top) };
-  // the route that teaches the most whatever it scores: when it lies outside the band, say so (the player can widen the band)
-  let far = null;
-  for (const c of adviseMap.combos) { const l = learnOf(c); if (!far || l > far.l + 0.05 || (Math.abs(l - far.l) <= 0.05 && c.score > far.c.score)) far = { c, l }; }
-  const skipped = far && far.l - pick.l >= 0.5 && far.c.score < floor ? { score: Math.round(far.c.score), more: Math.round(far.l - pick.l) } : null;
-  return { combo: pick.c, learn: pick.l, topScore: top.score, topLearn: learnOf(top), changed: pick.c !== top, skipped };
+  return { combo: pick.c, learn: pick.l, topScore: top.score, topLearn: learnOf(top), changed: pick.c !== top };
 }
 
 function compute(s, ctl, data, foes) {
@@ -247,8 +243,8 @@ function compute(s, ctl, data, foes) {
       }
     } else adviseMap = adv.adviseMap({ stages, battle: Math.max(1, row), fightDone: row > 0, team, plan, hearts: plan.hearts });
     if (ctl.training && adviseMap && adviseMap.best && adviseMap.combos && adviseMap.combos.length) {
-      const t = applyTraining(adviseMap, stages, row, ctl.training === 'max' ? TRAIN_SLACK_MAX : TRAIN_SLACK);
-      res.training = { learn: Math.round(t.learn * 10) / 10, topLearn: Math.round(t.topLearn * 10) / 10, topScore: Math.round(t.topScore), changed: t.changed, skipped: t.skipped, max: ctl.training === 'max' };
+      const t = applyTraining(adviseMap, stages, row, TRAIN_SLACK);
+      res.training = { learn: Math.round(t.learn * 10) / 10, topLearn: Math.round(t.topLearn * 10) / 10, topScore: Math.round(t.topScore), changed: t.changed };
       if (t.changed) {
         adviseMap.best = t.combo;
         // the fork's per-path scores keep meaning "best route through it": the training pick is the one that may sit below them
@@ -283,9 +279,8 @@ function compute(s, ctl, data, foes) {
         if (adviseMap.fork >= 0) { const bk = res.path[adviseMap.fork]; for (const [k, sc] of res.byOption) if (k !== bk && (!alt || sc > alt.score)) alt = { k, score: sc }; }
         // short: it sits under the route cards and must fit the Right now card (Garrett, Dec 12: it ran off the card)
         const why = [];
-        if (res.training && res.training.changed) why.push(`training pick: score ${res.score} (the top route scores ${res.training.topScore}) but it meets ${Math.max(1, Math.round(res.training.learn - res.training.topLearn))} more Pokémon the library can't name yet`);
+        if (res.training && res.training.changed) why.push(`training pick: score ${res.score} (the strongest route scores ${res.training.topScore}) but it meets ${Math.max(1, Math.round(res.training.learn - res.training.topLearn))} more Pokémon the library can't name yet`);
         else if (res.training) why.push(res.training.learn > 0 ? `training: this is also the best route; it meets ${Math.round(res.training.learn)} Pokémon the library can't name yet` : 'training: nothing left to learn on the way');
-        if (res.training && res.training.skipped) why.push(`training: a route that learns ${res.training.skipped.more} more scores ${res.training.skipped.score}, over ${res.training.max ? 30 : 10}% below the best${res.training.max ? '' : ' (Training: learn first allows it)'}`);
         if (res.training && res.training.changed) { /* the comparison below would contradict the training pick */ }
         else why.push(alt ? `score ${res.score} vs ${optName(adviseMap.fork, alt.k)} ${Math.round(alt.score)}` : `score ${res.score}, the only way on`);
         if (steps.length > 1) {

@@ -16,9 +16,9 @@ function run(compute, training, ctlX = {}, lairX = {}) {
   return compute(s, { me: data.rentals[0].id, boss: data.bosses[0].id, humans: 1, real: {}, allies: [null, null, null], types: {}, chosen: [], training, ...ctlX }, data, {});
 }
 test('training off: no training info; the best route is unchanged', () => { const r = run(load(), false); assert.equal(r.training, undefined); assert.ok(r.predicted.total > 0); });
-test('training on, normal slack: score stays within 10% of the top route', () => { const r = run(load(), true); assert.ok(r.score >= r.training.topScore * 0.9 - 1); });
+test('training on: the route teaches at least as much as the strongest one', () => { const r = run(load(), true); assert.ok(r.training.learn >= r.training.topLearn); });
 test('training on, wide slack: picks a route that teaches more and says so', () => {
-  const r = run(load('0.9'), true); assert.ok(r.training.changed && r.training.learn > r.training.topLearn); assert.match(r.routeWhy.join(' '), /training pick/);
+  const r = run(load('1'), true); assert.ok(r.training.changed && r.training.learn > r.training.topLearn); assert.match(r.routeWhy.join(' '), /training pick/);
 });
 test('a Pokémon you name for a spot counts as known, and shows as its suspect', () => {
   const compute = load(), base = run(compute, true);
