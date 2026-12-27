@@ -543,6 +543,7 @@ class Run:
                 if k in p:
                     self.ctl[k] = p[k]
             if p.get('boss') or p.get('boss_unknown') is False:
+                self.boss_pin_cursor = None
                 self.boss_manual_t = time.time()      # named by hand: automatic resets leave it alone until a new run starts
                 self.boss_unknown = False     # you named the boss (or said it is known): the screen's "mystery" is off
             if 'shown' in p:
@@ -563,6 +564,8 @@ class Run:
         if kind == 'map' or prev == 'map':
             self.map_t = time.time()
         if kind == 'boss_list':
+            if prev != 'boss_list':
+                self.boss_pin_cursor = None     # a boss named by hand holds until the cursor moves off the row it first rests on
             if prev != 'boss_list' and time.time() - getattr(self, 'boss_list_t', 0) > 10 \
                     and not (self.fight_no == 0 and time.time() - getattr(self, 'boss_manual_t', 0) < 900):
                 self.lobby = dict(mode=None, names=[], reads=0)
@@ -1171,6 +1174,18 @@ class Run:
         b = self.boss_rows[c]
         if b == '?':
             return
+        # A boss chosen by hand before the run (Garrett, Dec 27: it was cleared on the lobby's way and had to be set twice) is kept
+        # while the cursor rests where it first showed on this visit to the list; moving the cursor is a new choice and is followed.
+        manual_t = getattr(self, 'boss_manual_t', 0)
+        if self.fight_no == 0 and manual_t > getattr(self, 'new_run_t', 0) and time.time() - manual_t < 900 \
+                and (self.ctl.get('boss') or self.ctl.get('boss_unknown') is False):
+            pin = getattr(self, 'boss_pin_cursor', None)
+            if pin is None:
+                self.boss_pin_cursor = c
+                return
+            if c == pin:
+                return
+            self.boss_manual_t = 0      # the cursor moved: the list is the choice again
         if b == self.ctl.get('boss') and self.boss_unknown == (not b):
             return
         self.ctl['boss'] = b
