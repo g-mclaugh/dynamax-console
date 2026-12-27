@@ -164,6 +164,7 @@
   .node .ty{display:flex;align-items:center;justify-content:center;gap:5px;font-weight:900;font-size:15px;text-transform:uppercase;letter-spacing:.05em}
   .node .ty img{width:22px;height:22px;border-radius:50%}
   .node .g{font-size:14px;font-weight:700;margin-top:4px;color:rgba(255,255,255,.92);line-height:1.15;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .node.start{width:auto;min-width:100px;padding:7px 18px;border-radius:999px;font-weight:900;font-size:14px;letter-spacing:.14em;color:#cfd6ea;background:#1f2640;border-color:#39405c;box-shadow:none}
   .node.boss{width:auto;min-width:128px;padding:8px 14px}
   .node.best{border-color:var(--green);box-shadow:0 0 0 3px rgba(34,224,107,.35),0 0 26px rgba(34,224,107,.5)}
   .node.taken{outline:3px solid #fff;outline-offset:3px}
@@ -482,7 +483,7 @@ function drawMap(s) {
   const mark = (r) => !r ? '<span class="mk">✓</span>' : r.state === 'fighting' ? '<span class="mk fight">⚔</span>' : r.state === 'lost' ? '<span class="mk lost">✗</span>' :
     '<span class="mk won">✓</span>' + (r.caught ? '<span class="ball" title="caught"></span>' : '');
   // where everything goes (lines, crossroads, encounters, paths) comes from core/src/lair.ts, the same code the site's map uses
-  const lay = DMX.layoutLair({ types, links: L && L.links ? L.links : null, cross: (L && L.cross) || [], events: (L && L.events) || [], best, chosen, cur }, { W, H });
+  const lay = DMX.layoutLair({ types, links: L && L.links ? L.links : null, cross: (L && L.cross) || [], events: (L && L.events) || [], best, chosen, cur }, { W, H: H - 60 });
   const ys = lay.ys, pos = (f, k) => lay.nodes.find((n) => n.f === f && n.k === k);
   for (const o of lay.segments)
     svg += `<line x1="${o.x1}" y1="${o.y1}" x2="${o.x2}" y2="${o.y2}" stroke="${o.lit ? '#22e06b' : o.walked ? '#ffffff' : '#39405c'}" stroke-width="${o.lit ? 7 : o.walked ? 5 : 3}" ${o.lit ? 'stroke-dasharray="2 12" stroke-linecap="round"' : ''} opacity="${o.lit || o.walked ? 1 : .7}"/>`;
@@ -490,6 +491,10 @@ function drawMap(s) {
   const ev = { berries: '🍓', scientist: '🔬', backpacker: '🎒' };
   for (const m of lay.marks)
     nodes += `<div style="position:absolute;left:${m.x}px;top:${m.y}px;transform:translate(-50%,-50%);font-size:24px;filter:drop-shadow(0 2px 3px #000)">${ev[m.kind] || '•'}</div>`;
+  // the start node under fight 1: both fight-1 spots hang off it, like the game's lair
+  const sx = W / 2, sy = H - 28;
+  for (const n of lay.nodes.filter((n) => n.f === 0)) svg += `<line x1="${sx}" y1="${sy - 16}" x2="${n.x}" y2="${n.y}" stroke="${n.taken ? '#ffffff' : '#39405c'}" stroke-width="${n.taken ? 5 : 3}" opacity=".8"/>`;
+  nodes += `<div class="node start" style="left:${sx}px;top:${sy}px">START</div>`;
   ['Fight 1', 'Fight 2', 'Fight 3', 'Boss'].forEach((l, f) => { nodes += `<div class="rowlab" style="top:${ys[f]}px">${l}</div>`; });
   for (let f = 0; f < 4; f++) for (let k = 0; k < sizes[f]; k++) {
     const t = f === 3 ? null : types[f][k];
