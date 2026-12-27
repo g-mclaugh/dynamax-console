@@ -51,7 +51,15 @@
   button.danger{border-color:#6b2333;color:#ffb3c2}
   select{appearance:none;width:100%;padding:10px 14px;font-size:18px}
   /* grid */
-  main{display:grid;grid-template-columns:620px 1fr 470px;gap:22px;padding:22px 28px;height:984px}
+  main{display:grid;grid-template-columns:1010px 1fr;gap:22px;padding:22px 28px;height:984px}
+  .mapcol{display:flex;flex-direction:column}
+  .mapcol .mapwrap{flex:1;min-height:0}
+  .logp{flex:none;height:150px;display:flex;flex-direction:column}.logp>div{flex:1;min-height:0}
+  button.menu{font-size:22px;padding:4px 14px;line-height:1}
+  #scrim{display:none;position:absolute;left:0;top:96px;right:0;bottom:0;background:rgba(5,6,10,.55);z-index:18}
+  #drawer{position:absolute;top:96px;right:0;bottom:0;width:600px;background:#0e1220;border-left:1px solid var(--line);box-shadow:-20px 0 60px rgba(0,0,0,.6);z-index:19;transform:translateX(102%);transition:transform .18s;overflow-y:auto;padding:18px 22px}
+  #drawer .dhead{display:flex;align-items:center;margin-bottom:14px;font-size:22px}#drawer .dhead b{flex:1}
+  body.drawer #drawer{transform:none}body.drawer #scrim{display:block}
   .col{display:flex;flex-direction:column;gap:22px;min-height:0}
   .panel{background:linear-gradient(180deg,var(--panel),#11141f);border:1px solid var(--line);border-radius:18px;padding:18px 20px;min-height:0;overflow:hidden;position:relative}
   .panel h3{margin:0 0 12px;font-size:14px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);display:flex;align-items:center;gap:10px}
@@ -203,6 +211,7 @@
     <div class="pill" id="conn"><span class="dot"></span>connecting…</div>
     <button id="roomBtn" title="Share this run with the others in your raid">Room</button>
     <button class="danger" id="newrun">New run</button>
+    <button id="menuBtn" class="menu" title="Boss, my Pok&eacute;mon, players, corrections and tools">&#9776;</button>
   </header>
   <div id="roomBox" style="display:none;position:absolute;right:28px;top:84px;z-index:20;width:360px;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.5)">
     <div id="roomOff">
@@ -223,19 +232,18 @@
     <div id="roomErr" style="color:#ffb3c2;font-size:14px;margin-top:8px"></div>
   </div>
   <main>
+    <section class="panel mapcol"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
+        <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div id="trainPop"><div class="dim" id="trainPopT" style="font-size:13px;margin-bottom:6px"></div><select id="trainSel"></select></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
+      </section>
     <div class="col">
       <section class="panel now"><h3>Right now <span class="tag" id="nowTag"></span></h3><div id="now" style="height:calc(100% - 30px)"></div></section>
       <section class="panel" style="flex:none"><h3>Team <span class="tag dim" id="teamTag"></span></h3><div class="team" id="team"></div><div id="dmgChk" class="dim"></div></section>
-    </div>
-    <div class="col">
-      <section class="panel" style="flex:none"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
-        <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div id="trainPop"><div class="dim" id="trainPopT" style="font-size:13px;margin-bottom:6px"></div><select id="trainSel"></select></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
-      </section>
-      <section class="panel" style="flex:1;display:flex;flex-direction:column"><h3>Silhouettes &amp; battle log <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode: the route is picked to meet the most Pokémon the silhouette library cannot name for sure yet; the fight advice still aims to win">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
+      <section class="panel logp"><h3>Battle log</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section>
     </div>
-    <div class="col">
+  </main>
+  <div id="scrim"></div>
+  <aside id="drawer"><div class="dhead"><b>Setup &amp; extras</b><button id="drawerX">✕</button></div><div class="col">
       <section class="panel" style="flex:none"><h3>Final boss</h3><div class="bosses" id="bossChips"></div><div style="margin-top:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><select id="boss" style="grid-column:1/-1;min-width:0"></select><select id="bossType" title="The boss's type, if the map's was misread" style="min-width:0"></select><select id="game" style="grid-column:1/-1;min-width:0" title="The host's game: the other version's legendaries (Ho-Oh/Lugia, Groudon/Kyogre, Dialga/Palkia…) can't be the boss"><option value="">Host's game: either</option><option value="sword">Host plays Sword</option><option value="shield">Host plays Shield</option></select><button id="bossUnk" title="Tap when the boss is not known (Anything is fine, a friend's lobby): the advice plans against every legendary of the boss's type">Boss not known</button></div></section>
       <section class="panel" style="flex:none"><h3>My Pokémon <span class="tag dim" id="meNote"></span></h3><div id="meCard" class="mon" style="margin-bottom:10px"></div><select id="me"></select></section>
       <section class="panel" style="flex:none"><h3>Players</h3><div id="who" class="fix"></div><div id="countRow" class="fix"><span class="l">People</span><span id="humans"></span></div><div class="dim" style="font-size:14px">Real players are the names seen in the lobby while you invite others. Tap a name to switch real / CPU.</div></section>
@@ -243,8 +251,9 @@
         <div class="fix"><span class="dim" style="font-size:14px;margin-right:6px">Row to plan for:</span><span id="rowBtns" style="display:contents"></span></div>
         <div class="dim" style="font-size:13px;margin:6px 0">Path taken (normally worked out from each foe):</div><div id="rows"></div>
       </div></section>
-    </div>
-  </main>
+      <section class="panel" style="flex:none"><h3>Silhouettes &amp; training <span class="tag"><button id="sendBtn" style="padding:4px 10px;font-size:13px" title="Send the silhouettes and views your console learnt to the maintainer's review queue; nothing else leaves your PC">Send silhouettes &amp; views</button> <button id="expBtn" style="padding:4px 10px;font-size:13px" title="Save the silhouettes your console learnt as a zip instead (e.g. when you are offline)">Export new silhouettes</button> <button id="diagBtn" style="padding:4px 10px;font-size:13px" title="Pack the log and the last map into a zip under 10 MB, to send when something went wrong">Save diagnostics</button> &nbsp; <button id="trainBtn" style="padding:4px 10px;font-size:13px" title="Training mode: the route is picked to meet the most Pokémon the silhouette library cannot name for sure yet; the fight advice still aims to win">Training: off</button> <a href="/progress.html" target="_blank">Progress →</a></span></h3><div id="trainNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div><div id="expNote" class="dim" style="font-size:14px;display:none;margin-bottom:8px"></div>
+        </section>
+  </div></aside>
 </div>
 <script src="advisor.js"></script>
 <script src="logic.js"></script>
@@ -463,7 +472,7 @@ function unsureBox(r) {
 let mapRes = null, ROUTE_LOCK = null;
 function drawMap(s) {
   const rows = (s.map && s.map.rows) || [], L = s.lair;
-  const W = $('mapwrap').clientWidth, H = 560, sizes = [2, 4, 4, 1];
+  const W = $('mapwrap').clientWidth, H = $('mapwrap').clientHeight || 560, sizes = [2, 4, 4, 1];
   const res = mapRes, best = res && res.ok && res.source === 'map' ? res.path : null, chosen = (res && res.chosen) || [];
   const cur = res ? res.row : 0;
   const types = [0, 1, 2, 3].map((f) => (res && res.stages && res.stages[f]) ? res.stages[f].map((o) => o.type) : (rows[f] || []).map((c) => (c.type || '').toLowerCase()));
@@ -772,5 +781,8 @@ async function start() {
   es.onerror = () => setHTML($('conn'), '<span class="dot"></span>no connection to run2.py');
   expCount(); setInterval(expCount, 60000);
 }
+$('menuBtn').onclick = () => document.body.classList.toggle('drawer');
+$('drawerX').onclick = $('scrim').onclick = () => document.body.classList.remove('drawer');
+addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('drawer'); });
 start();
 </script></body></html>
