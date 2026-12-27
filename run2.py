@@ -865,7 +865,12 @@ class Run:
             if mon:
                 # the panel only shows "Persian": keep the form already known (the swap card, the scientist's) over the first match
                 forms = self.forms_of(mon)
-                known = [x for x in forms if x['id'] in (self.me, (self.swap or {}).get('new'))]
+                mine = ((self.pick or {}).get('picks') or {}).get(self.my_name) if self.my_name else None
+                # the form you drafted / took (the picks table follows swaps) is known before any move menu is read: it beats the
+                # first form in the dex (Alolan Dugtrio read as Dugtrio once the fight starts)
+                known = [x for x in forms if x['id'] in (self.me, (self.swap or {}).get('new'), mine)]
+                if mine:
+                    known.sort(key=lambda x: x['id'] != mine)
                 if len(forms) > 1 and known:
                     mon = next((x for x in known if x['id'] == (self.swap or {}).get('new') and self.me_name != mon['name']), known[0])
             if mon and self.me_name != mon['name']:
