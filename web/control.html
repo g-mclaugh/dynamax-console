@@ -147,14 +147,18 @@
   .pulse{width:70px;height:70px;border-radius:50%;background:radial-gradient(circle,#ff3d7f,#8a5cff 60%,transparent 70%);animation:p 1.6s ease-in-out infinite;opacity:.8}
   @keyframes p{50%{transform:scale(.75);opacity:.35}}
   /* team */
-  .team{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:108px;gap:12px}
-  .mate{box-sizing:border-box;height:108px;overflow:hidden;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);min-width:0}
+  .team{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:auto;gap:12px}
+  .mate{box-sizing:border-box;min-height:108px;overflow:hidden;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);min-width:0}
   .mate.me{border-color:#6a3a8f;background:linear-gradient(90deg,rgba(138,92,255,.20),transparent)}
   .mate .who{font-weight:800;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mate .what{font-size:15px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mate .hp{width:100%;max-width:100%}
   .mate>div{min-width:0}
   .mate .advt{font-size:13px;color:var(--muted,#9aa3b8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mate .adv{min-height:23px;font-size:17px;font-weight:800;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mate{min-height:0!important;gap:6px 12px!important;padding:8px 12px!important}.mate .adv:empty{display:none}.mate .hp[style*=hidden]{display:none}
+  .pps{margin-top:-2px;flex:0 0 100%;display:grid;grid-template-columns:1fr 1fr;gap:1px 10px;font-size:12.5px;color:#b9c0dd;border-top:1px solid var(--line);padding-top:4px}
+  .ppm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ppm b{color:var(--txt)}.ppm.low b{color:var(--amber)}.ppm.zero{opacity:.45}.ppm.zero b{color:#ff6b6b}
+  .mods.tm{flex:0 0 100%;display:flex;flex-wrap:wrap;gap:4px}
   .kind{font-size:12px;font-weight:800;padding:3px 8px;border-radius:8px;letter-spacing:.06em;margin-left:auto;flex:none}
   .kind.human{background:#173b2a;color:#7ff0b0;border:1px solid #2a7a52}
   .kind.cpu{background:#252a3d;color:#9aa4c0;border:1px solid #39405c}
@@ -469,10 +473,33 @@ function rankLines(run, gen, boss) {
 const waiting = (why) => `<div class="waiting"><div class="pulse"></div><div class="big">${esc(why || 'Waiting…')}</div></div>`;
 
 // ---- team: who is who, what each real teammate should do ----
+// every Pokemon's moves with the PP left: yours as the game shows it, the others counted from the battle text (Pressure doubles it)
+const nrmn = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+function ppBlock(i, mon, k, live, s) {
+  const m = MON[mon];
+  if (!m || !m.moves || !data.moves) return '';
+  const tp = (s.team_pp || {})[String(k.name || '').toLowerCase()];
+  const spent = tp && tp.mon === mon ? tp.spent : {};
+  const rows = m.moves.map((n) => {
+    const base = data.moves[n] ? data.moves[n].pp : null;
+    let left = null, mx = base, src = 'counted from the battle text';
+    if (i === 0) {
+      const r = live.find((x) => x.name && nrmn(x.name) === nrmn(n) || x.base && nrmn(x.base) === nrmn(n));
+      if (r && r.pp != null) { left = r.pp; mx = r.max || base; src = 'read from the game'; }
+    }
+    if (left == null && base != null) left = Math.max(0, base - (spent[n] || 0));
+    if (left == null) return '';
+    const cls = left === 0 ? 'zero' : mx && left / mx <= 0.25 ? 'low' : '';
+    return `<span class="ppm ${cls}" title="${esc(n)}: ${src}">${esc(n)} <b>${left}${mx ? '/' + mx : ''}</b></span>`;
+  }).join('');
+  return rows ? `<div class="pps">${rows}</div>` : '';
+}
 function drawTeam(s) {
   const kinds = kindsOf(s, ctl), players = (s.pick && s.pick.players) || [], picks = (s.pick && s.pick.picks) || {};
   let tm = null; try { tm = computeTeam(s, ctl, data, j.foes, j.memo); } catch (e) {}
   const party = s.party || [];
+  let fsm = null; try { fsm = fightState(s, ctl, data); } catch (e) {}
+  const live = (j.memo && j.memo.moves) || ((s.battle && s.battle.moves) || []);
   const h = kinds.map((k, i) => {
     let mon = i === 0 ? (ctl.me || picks[players[0]]) : picks[players[i]];
     const mate = tm && tm.mates.find((x) => x.name === k.name);
@@ -484,7 +511,7 @@ function drawTeam(s) {
     else if (tm && tm.swap && tm.swap.who && (i === 0 ? tm.swap.who.me : tm.swap.who.name === k.name) && (s.screen === 'swap' || s.screen === 'catch')) adv = 'take ' + tm.swap.name;
     const hpf = party[i] && party[i].hp;
     return `<div class="mate ${i === 0 ? 'me' : ''}">${spr(mon, 64)}<div style="min-width:0;flex:1"><div style="display:flex;align-items:center;gap:8px"><span class="who">${esc(k.name || (i === 0 ? 'You' : 'Player ' + (i + 1)))}</span><span class="kind ${k.kind}">${k.kind === 'me' ? 'YOU' : k.kind === 'human' ? 'REAL' : 'CPU'}</span></div>` +
-      `<div class="what">${mon && MON[mon] ? `<span class="ti">${MON[mon].types.map((t) => `<img src="types/${t}.png" alt="${t}" title="${t}">`).join('')}</span>` : ''}<span class="nmx">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</span></div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div></div>`;
+      `<div class="what">${mon && MON[mon] ? `<span class="ti">${MON[mon].types.map((t) => `<img src="types/${t}.png" alt="${t}" title="${t}">`).join('')}</span>` : ''}<span class="nmx">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</span></div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div>${ppBlock(i, mon, k, live, s)}${(fsm && fsm.mates && fsm.mates[k.name] && fsm.mates[k.name].length) ? `<div class="mods tm">${modChips(fsm.mates[k.name])}</div>` : ''}</div>`;
   }).join('');
   setHTML($('team'), h);
   setHTML($('teamTag'), players.length ? `${kinds.filter((k) => k.kind === 'human').length} real teammate(s)` : 'names come from the draft');
@@ -695,6 +722,7 @@ function render() {
   const sk = JSON.stringify(shown);
   if (sk !== SHOWN_SENT) { SHOWN_SENT = sk; post({ shown }); }
   drawNow(s); drawTeam(s); drawMap(s); drawSide(s); drawDamage();
+  fitNow();    // the team panel's height (moves, PP, stat chips) decides how much room Right now has
 }
 let SHOWN_SENT = null;
 

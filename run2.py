@@ -509,6 +509,7 @@ class Run:
         # where in the run we are; animations (screen 'other') never change it, so the pages keep showing the fight
         self.phase = 'start'
         self.results = {}       # fight number -> won / caught / lost (blown out of the den)
+        self.team_pp = {}       # player (lower-case) -> {mon: id, spent: {move: PP used}}, counted from the battle text (everyone, all fights)
         self.foe_hps = []       # the last few foe HP bar readings (median: one bad frame must not empty the bar)
         self.foe_hp = None
         self.map_msg = ''
@@ -1348,6 +1349,7 @@ class Run:
             return
         who, mon_text, move = um.group(1), um.group(2), um.group(3).strip()
         self.used = (self.used + [dict(who=who, move=move, turn=self.turn)])[-40:]
+        self.count_pp(who, move)
         mon = self.who_mon(who)
         if mon and self.foe and self.foe_hp is not None:
             self.dmg_pend = dict(t=round(time.time(), 1), fight=self.fight_no, turn=self.turn, who=who, me=bool(self.my_name and who.lower() == self.my_name.lower()),
@@ -1551,6 +1553,39 @@ class Run:
         okd = self.__dict__.setdefault('pp_ok', {})
         okd[(self.me, i, best.get('max'))] = (best['pp'], None, 0)
         event('pp_spent', move=m.group(1), left=best['pp'])
+        self.bump()
+
+    MAX_TYPE = dict(Flare='fire', Geyser='water', Overgrowth='grass', Lightning='electric', Darkness='dark', Wyrmwind='dragon', Quake='ground',
+                    Flutterby='bug', Mindstorm='psychic', Knuckle='fighting', Phantasm='ghost', Hailstorm='ice', Rockfall='rock',
+                    Airstream='flying', Ooze='poison', Steelspike='steel', Starfall='fairy', Strike='normal', Guard=None)
+    SELF_TARGETS = ('user', 'users-field', 'user-and-allies', 'ally', 'user-or-ally', 'entire-field')
+
+    def count_pp(self, who, move):
+        """'Kit's Wigglytuff used Sweet Kiss!': count its PP for everyone, not only you (Pressure: 2 PP for a move aimed at the foe).
+        A Max Move spends the PP of the Pokemon's move of that type (a guess when it has two). Shown in the Team panel."""
+        mid = self.who_mon(who)
+        mon = next((x for x in DEX.rentals + DEX.bosses if x['id'] == mid), None)
+        if not mon:
+            return
+        mx = re.match(r'(?:G-)?Max (.+)', move)
+        if mx:
+            t = self.MAX_TYPE.get(mx.group(1).strip(), 'x')
+            if t == 'x':
+                return
+            cand = [n for n in mon['moves'] if n in DEX.moves and ((t is None and DEX.moves[n]['cat'] == 'status') or (t and DEX.moves[n]['type'] == t and DEX.moves[n]['cat'] != 'status'))]
+            name = cand[0] if cand else None
+            selfish = t is None
+        else:
+            name = DEX.move(move)
+            selfish = bool(name) and DEX.moves[name].get('target') in self.SELF_TARGETS and name not in ('Imprison', 'Snatch')
+        if not name or name not in mon['moves']:
+            return
+        foe = next((x for x in DEX.rentals + DEX.bosses if x['id'] == self.foe), None)
+        cost = 2 if foe and foe.get('ability') == 'Pressure' and not selfish else 1
+        e = self.team_pp.get(who.lower())
+        if not e or e['mon'] != mid:
+            e = self.team_pp[who.lower()] = dict(mon=mid, spent={})
+        e['spent'][name] = e['spent'].get(name, 0) + cost
         self.bump()
 
     def auto_boss_type(self):
@@ -1769,6 +1804,7 @@ class Run:
                   swap=self.swap_view(), catch=None, sil_checks=self.sil_checks, genders=self.genders, mon_gender=self.mon_gender, lobby=self.lobby, results=self.results,
                   phase='scientist' if screen == 'scientist' else self.phase,
                   taken=[self.chosen.get(str(f)) for f in range(3)], glow=[self.glow.get(str(f)) for f in range(3)])   # (screen was already turned into 'scientist' above: run 10 showed nothing)
+        st['team_pp'] = self.team_pp
         rh = (b.get('route') or {}).get('hearts')
         if v['kind'] == 'map' and isinstance(rh, int) and 0 < rh <= 4:
             self.map_hearts = rh

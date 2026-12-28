@@ -539,7 +539,9 @@ function fightState(s, ctl, data) {
   const tr = !!up['Trick Room'];
   order.sort((a, b) => ((b.spe ?? -1) - (a.spe ?? -1)) * (tr ? -1 : 1));
   const help = (cs) => cs.map((c) => ({ ...c, title: chipHelp(c) }));
-  return { me: help(chips(meKey).concat(ours)), foe: help(foeChips), field: help(field), order, trickRoom: tr };
+  const mates = {};
+  for (const t of team) if (t.name) mates[t.name] = help(chips(nrm(t.name)));
+  return { me: help(chips(meKey).concat(ours)), foe: help(foeChips), field: help(field), order, trickRoom: tr, mates };
 }
 // What the battle log says about one player this fight, for the move advice: their stat stages, the foe's, and a burn or paralysis
 // (run2 fight.mods). Empty when nothing was logged, so the advice is as before.
