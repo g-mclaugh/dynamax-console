@@ -39,7 +39,7 @@ def player_slice(p):
 
 
 # What the console page's own advice code reads (core/logic.js): sending it lets the site run that same code for this player.
-VIEW_KEYS = ('screen', 'phase', 'fight_no', 'bosses', 'pick', 'battle', 'fight', 'party', 'swap', 'encounter', 'results', 'taken', 'lobby', 'route')
+VIEW_KEYS = ('screen', 'phase', 'fight_no', 'bosses', 'pick', 'battle', 'fight', 'party', 'swap', 'encounter', 'results', 'taken', 'lobby', 'route', 'team_pp')
 CTL_KEYS = ('me', 'boss', 'boss_unknown', 'humans', 'allies', 'chosen', 'types', 'real', 'row')
 
 
