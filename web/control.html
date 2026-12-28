@@ -112,6 +112,7 @@
   .fc .sub{display:flex;gap:4px;margin-top:3px;height:20px}.fc .sub .tc{padding:1px 7px 1px 2px;font-size:11px;gap:3px}.fc .sub .tc img{width:14px;height:14px}
   .fc .inf{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}.fc .inf.mv{color:#b9c0dd}
   #now.tighter .fc .inf.mv{display:none}
+  .fc .inf.wk{color:#ffb4c2}#now.tighter .fc .inf.wk{display:none}
   .fc .hpl{display:flex;align-items:center;gap:8px;width:100%;margin-top:6px}
   .fc .hpl .hp{flex:1;width:auto;margin:0}
   .fc .hpl b{font-size:14px;width:40px;text-align:right}
@@ -159,6 +160,11 @@
   .pps{margin-top:-2px;flex:0 0 100%;display:grid;grid-template-columns:1fr 1fr;gap:1px 10px;font-size:12.5px;color:#b9c0dd;border-top:1px solid var(--line);padding-top:4px}
   .ppm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ppm b{color:var(--txt)}.ppm.low b{color:var(--amber)}.ppm.zero{opacity:.45}.ppm.zero b{color:#ff6b6b}
   .mods.tm{flex:0 0 100%;display:flex;flex-wrap:wrap;gap:4px}
+  #runStrip{margin:-2px 0 6px;font-size:14px}#runStrip .segs{display:flex;gap:6px;flex-wrap:wrap}
+  #runStrip .sg{padding:4px 10px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--dim);white-space:nowrap}#runStrip .sg i{font-style:normal;font-weight:900}
+  #runStrip .sg.done{color:#bfe9cf;border-color:#1d6b40;background:#10261a}#runStrip .sg.cur{color:#fff;border-color:#e8173c}#runStrip .sg.lost{color:#ffb3b3;border-color:#8a2a2a}
+  #runStrip .meta{display:flex;gap:16px;margin-top:6px;color:#b9c0dd}
+  #runStrip .bossrow{margin-top:6px;padding:6px 10px;border-radius:6px;background:#2a1c28;border:1px solid #5a2140;font-size:13px;line-height:1.4}
   .kind{font-size:12px;font-weight:800;padding:3px 8px;border-radius:8px;letter-spacing:.06em;margin-left:auto;flex:none}
   .kind.human{background:#173b2a;color:#7ff0b0;border:1px solid #2a7a52}
   .kind.cpu{background:#252a3d;color:#9aa4c0;border:1px solid #39405c}
@@ -220,7 +226,7 @@
   .panel{background:var(--panel);border-radius:8px;padding:14px 16px}
   .hero{background:none;color:#fff;-webkit-text-fill-color:#fff}
   .call.now,.dmbanner{background:#e8173c;box-shadow:none}.dmbanner.hold{background:#2a2f45}
-  .now{box-shadow:none;border-color:#6b2a3c}
+  .now{box-shadow:none;border-color:#6b2a3c;display:flex;flex-direction:column}
   .fc,.mate,.row,.card,.cg,.oc{border-radius:6px}
   .fc.foe{background:#2a1c28}
   .row.best,.card.best{background:#16301f;box-shadow:none}
@@ -266,11 +272,11 @@
   </div>
   <main>
     <div class="col" style="min-height:0"><section class="panel mapcol" style="flex:1"><h3>Lair map <span class="tag"><span id="mapState"></span> &nbsp; <button id="scanBtn" style="padding:4px 10px;font-size:13px">Scanned map</button></span></h3>
-        <div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div id="trainPop"><div class="dim" id="trainPopT" style="font-size:13px;margin-bottom:6px"></div><select id="trainSel"></select></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
+        <div id="runStrip"></div><div class="mapwrap" id="mapwrap"><svg id="mapSvg"></svg><div id="nodes"></div><div id="trainPop"><div class="dim" id="trainPopT" style="font-size:13px;margin-bottom:6px"></div><select id="trainSel"></select></div><div class="lairimg" id="lairBox"><img id="lairImg" alt="stitched lair map"></div></div>
       </section><section class="panel logp"><h3>Battle log</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;flex:1;min-height:0"><div class="checks" id="checks"></div><div class="log" id="log"></div></div>
       </section></div>
     <div class="col">
-      <section class="panel now"><h3>Right now <span class="tag" id="nowTag"></span></h3><div id="now" style="height:calc(100% - 30px)"></div></section>
+      <section class="panel now"><h3>Right now <span class="tag" id="nowTag"></span></h3><div id="now" style="flex:1;min-height:0"></div></section>
       <section class="panel" style="flex:none"><h3>Team <span class="tag dim" id="teamTag"></span></h3><div class="team" id="team"></div><div id="dmgChk" class="dim"></div></section>
       
     </div>
@@ -451,7 +457,7 @@ function fightCard(id, hp, side, cls, fight, mods) {
   const fb = side === 'FOE' && fight ? formBtns(id, fight) : '';
   return `<div class="fc ${cls}">${spr(id, 60, false)}<div class="fr"><div class="side">${side}<span class="fm">${fb || esc(m && m.form ? m.form : '')}</span></div>` +
     `<div class="nm">${esc(m ? m.name : '?')}</div><div class="sub">${m ? m.types.map(tchip).join('') : ''}</div>` +
-    (m ? `<div class="inf" title="${esc((m.moves || []).join(', '))}">${side === 'FOE' && m.level ? 'Lv ' + m.level + ' · ' : ''}${esc(m.ability || '')}</div>${side === 'FOE' && m.moves ? `<div class="inf mv">${esc(m.moves.join(' · '))}</div>` : ''}` : '') +
+    (m ? `<div class="inf" title="${esc((m.moves || []).join(', '))}">${side === 'FOE' && m.level ? 'Lv ' + m.level + ' · ' : ''}${esc(m.ability || '')}</div><div class="inf wk">${esc(weakTo(m))}</div>${side === 'FOE' && m.moves ? `<div class="inf mv">${esc(m.moves.join(' · '))}</div>` : ''}` : '') +
     `<div class="hpl">${hpBar(hp == null ? 1 : hp)}<b>${hp == null ? '' : Math.round(Math.max(0, Math.min(1, hp)) * 100) + '%'}</b></div></div>` +
     `<div class="mods">${modChips(mods) || '<span class="dim" style="font-size:12px">no stat changes</span>'}</div></div>`;
 }
@@ -473,6 +479,36 @@ function rankLines(run, gen, boss) {
 const waiting = (why) => `<div class="waiting"><div class="pulse"></div><div class="big">${esc(why || 'Waiting…')}</div></div>`;
 
 // ---- team: who is who, what each real teammate should do ----
+// what a Pokemon is weak to (x2 / x4), from the type chart
+function weakTo(m) {
+  if (!m || !data.chart) return '';
+  const w = [];
+  for (const t of Object.keys(data.chart)) {
+    const x = m.types.reduce((p, d) => p * ((data.chart[t] || {})[d] ?? 1), 1);
+    if (x >= 2) w.push(`${t} ${x >= 4 ? '×4' : '×2'}`);
+  }
+  return w.length ? 'Weak: ' + w.join(', ') : '';
+}
+// the run at a glance, above the map: each fight and what came of it, hearts, the route's odds, Dynamax, and the boss
+function drawStrip(s) {
+  const R = s.results || {}, foes = j.foes || {}, n = s.fight_no || 0;
+  const seg = (k) => {
+    const r = R[String(k)], id = foes[String(k)], m = id && MON[id];
+    const st = r ? (r.state === 'fighting' ? '⚔' : r.state === 'lost' ? '✗' : r.caught ? '●' : '✓') : (k < n ? '✓' : '·');
+    const cls = r ? (r.state === 'fighting' ? 'cur' : r.state === 'lost' ? 'lost' : 'done') : k < n ? 'done' : '';
+    return `<span class="sg ${cls}"><i>${st}</i> ${k === 4 ? 'Boss' : 'Fight ' + k}${m ? ' · ' + esc(m.name) : ''}</span>`;
+  };
+  const d = (s.fight && s.fight.dynamax) || {};
+  const dyn = d.me_active ? `Dynamax: you, turn ${d.turn || 1}/3` : d.mate ? `Dynamax: ${esc(d.mate)} active` : d.used ? 'Dynamax: used this fight' : d.ready === true ? 'Dynamax: ready' : d.ready === false ? 'Dynamax: charging' : '';
+  const sv = mapRes && mapRes.ok && mapRes.survive != null ? `Route: hearts last ${Math.round(mapRes.survive * 100)}%` : '';
+  let bossRow = '';
+  const bs = (s.bosses || []).map((id) => MON[id]).filter(Boolean);
+  if (bs.length === 1) {
+    const b = bs[0];
+    bossRow = `<div class="bossrow"><b>${esc(fullName(b))}</b> Lv ${b.level} · ${esc(b.ability)} · ${esc((b.moves || []).join(', '))}<br><span class="dim">${esc(weakTo(b))}</span></div>`;
+  } else if (bs.length > 1) bossRow = `<div class="bossrow"><b>Boss could be</b> ${bs.slice(0, 6).map((b) => esc(b.name)).join(', ')}${bs.length > 6 ? ' and ' + (bs.length - 6) + ' more' : ''}</div>`;
+  setHTML($('runStrip'), `<div class="segs">${[1, 2, 3, 4].map(seg).join('')}</div><div class="meta">${[sv, dyn].filter(Boolean).map((x) => `<span>${x}</span>`).join('')}</div>${bossRow}`);
+}
 // every Pokemon's moves with the PP left: yours as the game shows it, the others counted from the battle text (Pressure doubles it)
 const nrmn = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
 function ppBlock(i, mon, k, live, s) {
@@ -721,7 +757,8 @@ function render() {
   const shown = mapRes && mapRes.ok && mapRes.source === 'map' ? { row: mapRes.row, path: mapRes.path, chosen: mapRes.chosen || null } : null;
   const sk = JSON.stringify(shown);
   if (sk !== SHOWN_SENT) { SHOWN_SENT = sk; post({ shown }); }
-  drawNow(s); drawTeam(s); drawMap(s); drawSide(s); drawDamage();
+  drawStrip(s); drawNow(s); drawTeam(s); drawMap(s); drawSide(s); drawDamage();
+  clearTimeout(window.FIT_T); window.FIT_T = setTimeout(fitNow, 350);    // images and fonts settle after the redraw
   fitNow();    // the team panel's height (moves, PP, stat chips) decides how much room Right now has
 }
 let SHOWN_SENT = null;

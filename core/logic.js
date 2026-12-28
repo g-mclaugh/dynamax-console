@@ -292,6 +292,7 @@ function compute(s, ctl, data, foes) {
         if (evs.length) why.push(evs.join(', '));
         const sw = steps.filter((st) => st.swap).map((st) => `catch ${st.swap} in ${st.title} for the boss`);
         if (sw.length) why.push(sw.join(', '));
+        if (adviseMap.best.survive != null) res.survive = adviseMap.best.survive;
         if (adviseMap.best.survive != null) why.push(`hearts last ${Math.round(adviseMap.best.survive * 100)}%`);
         res.routeWhy = res.shownDiffers ? ['the route the console chose and kept (it holds a route while you choose)'] : why;
         if (res.shownDiffers) { res.stepInfo = {}; LAST_ROUTE.events = {}; }
