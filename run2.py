@@ -416,7 +416,7 @@ class Run:
 
     KEEP = ('fight_no', 'turn', 'foes', 'bosses', 'boss_rows', 'boss_unknown', 'boss_type', 'pick', 'cards', 'me', 'me_name', 'moves', 'base_moves', 'foe', 'items', 'swap', 'dyn',
             'chosen', 'glow', 'sil_checks', 'my_name', 'lobby', 'phase', 'results', 'map_rows',
-            'faints', 'storm', 'storm_free', 'faint_pend', 'map_hearts', 'down', 'mates_hp', 'used')
+            'faints', 'storm', 'storm_free', 'faint_pend', 'map_hearts', 'down', 'mates_hp', 'used', 'team_pp')
 
     def save(self):
         try:
