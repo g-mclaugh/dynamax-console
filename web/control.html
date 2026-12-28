@@ -201,6 +201,32 @@
   .log{font-size:15px;line-height:1.5;color:#c9d1e6;max-height:100%;overflow:hidden}
   .log div{padding:3px 0;border-bottom:1px solid #1f2438}
   a{color:#ff8fb3;text-decoration:none;font-weight:700}
+
+  /* flat look (Garrett, Dec 28): solid colours, no gradients or glows, smaller corners, tighter spacing */
+  :root{--bg:#0f121a;--panel:#171b26;--panel2:#1f2432;--line:#2b3144;--green:#3ddc84}
+  #stage{background:var(--bg)}
+  header{height:64px;padding:0 24px;gap:20px;background:#12151e}
+  .logo{font-size:24px;font-style:normal;letter-spacing:.14em;background:none;color:#e9edf6;-webkit-text-fill-color:#e9edf6}
+  .logo small{font-size:11px;margin-top:3px}
+  .step{height:38px;border-radius:6px}.step.now{background:#e8173c;border-color:#e8173c;box-shadow:none}
+  .pill,button,select{border-radius:6px}
+  button.on{background:#1b8f4e;border-color:#3ddc84}
+  .panel{background:var(--panel);border-radius:8px;padding:14px 16px}
+  .hero{background:none;color:#fff;-webkit-text-fill-color:#fff}
+  .call.now,.dmbanner{background:#e8173c;box-shadow:none}.dmbanner.hold{background:#2a2f45}
+  .now{box-shadow:none;border-color:#6b2a3c}
+  .fc,.mate,.row,.card,.cg,.oc{border-radius:6px}
+  .fc.foe{background:#2a1c28}
+  .row.best,.card.best{background:#16301f;box-shadow:none}
+  .bar i{background:#8a93ad}.row.best .bar i{background:var(--green)}
+  .mate.me{background:#241f3a}
+  .tc{border-radius:4px;text-shadow:none}
+  .node{border-radius:6px;box-shadow:none;border-width:1px}
+  .node.best{box-shadow:0 0 0 2px var(--green)}
+  .boss.on{box-shadow:none;background:#3a1a28}
+  main{height:calc(1080px - 64px);padding:16px 20px;gap:16px}
+  .col{gap:16px}
+  #scrim,#drawer{top:64px}
 </style></head><body>
 <div id="stage">
   <header>
@@ -502,7 +528,7 @@ function drawMap(s) {
     const met = taken && j.foes && MON[j.foes[String(f + 1)]];
     const g = met ? fullName(met) : res && res.stages && res.stages[f] && res.stages[f][k] && (res.stages[f][k].guess || (ctl.training && res.stages[f][k].suspect ? res.stages[f][k].suspect.name + (res.stages[f][k].suspect.by === 'you' ? '' : '?') : null));
     const boss = f === 3 && (s.bosses || []).length <= 1 ? MON[(s.bosses || [])[0] || ctl.boss] : null;
-    const bg = f === 3 ? 'linear-gradient(180deg,#5a1730,#2a0d1a)' : t ? `linear-gradient(180deg,${TCOL[t]},${TCOL[t]}99)` : '#252a3d';
+    const bg = f === 3 ? '#3a1424' : t ? TCOL[t] : '#252a3d';
     const pin = f < 3 && (ctl.chosen || [])[f] === k;
     nodes += `<div class="node ${f === 3 ? 'boss' : ''} ${isBest ? 'best' : ''} ${taken ? 'taken' : ''} ${gone ? 'gone' : ''} ${pin ? 'pin' : ''}" ${f < 3 ? `data-pf="${f}" data-pk="${k}" title="${f < cur ? 'Tap: this is the path we took' : 'Tap: plan the route through this fight (tap again to undo)'}"` : ''} style="left:${p.x}px;top:${p.y}px;background:${bg}">` +
       (f === 3 ? `<div style="display:flex;align-items:center;justify-content:center;gap:6px">${boss ? spr(boss.id, 44, false) : ''}<div class="ty">${boss ? esc(boss.name) : (s.bosses || []).length > 1 ? '? MYSTERY' : 'BOSS'}</div></div>` :
