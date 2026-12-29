@@ -1451,7 +1451,6 @@ var DMX = (() => {
         return { score, steps, survive };
       };
       const open = i.stages.map((s, f) => {
-        if (f < from) return [s.chosen != null && s.options[s.chosen] ? s.chosen : -1];
         if (s.chosen != null && s.options[s.chosen]) return [s.chosen];
         const ids = s.options.map((o, k) => isFilled(o) ? k : -1).filter((k) => k >= 0);
         return ids.length ? ids : [-1];
@@ -1462,15 +1461,23 @@ var DMX = (() => {
         const l = pk >= 0 ? i.stages[f - 1].options[pk]?.links : void 0;
         return !l || !l.length || k < 0 || l.includes(k);
       };
-      const walk = (f, pick) => {
+      const linkTo = (f, k, k2) => {
+        const l = k >= 0 ? i.stages[f].options[k]?.links : void 0;
+        return !l || !l.length || k2 < 0 || l.includes(k2);
+      };
+      const feas = [];
+      for (let f = nStages - 1; f >= 0; f--) feas[f] = new Set(open[f].filter((k) => f === nStages - 1 || open[f + 1].some((k2) => linkTo(f, k, k2) && feas[f + 1].has(k2))));
+      const walk = (f, pick, strict) => {
         if (f === nStages) {
           combos.push({ pick, ...run(pick.map((k, g) => k >= 0 ? i.stages[g].options[k] : null), pick) });
           return;
         }
-        const cand = open[f].filter((k) => ok(f, pick, k));
-        for (const k of cand.length ? cand : open[f]) walk(f + 1, [...pick, k]);
+        let cand = open[f].filter((k) => ok(f, pick, k) && (!strict || feas[f].has(k)));
+        if (!cand.length) cand = open[f];
+        for (const k of cand) walk(f + 1, [...pick, k], strict);
       };
-      walk(0, []);
+      walk(0, [], feas.every((x) => x.size > 0));
+      if (!combos.length) walk(0, [], false);
       combos.sort((x, y) => y.score - x.score);
       const best = combos[0];
       const f0 = open.findIndex((o, f) => f >= from && o.length > 1);

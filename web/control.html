@@ -247,6 +247,7 @@
   main{height:calc(1080px - 64px);padding:16px 20px;gap:16px}
   .col{gap:16px}
   #scrim,#drawer{top:64px}
+.tysel{background:var(--panel2);color:var(--text,#e8ebf4);border:1px solid var(--line);border-radius:6px;padding:8px 4px;font-size:13px;text-transform:capitalize;min-width:0;width:100%}.tysel.you{border-color:#ffb020}
 </style></head><body>
 <div id="stage">
   <header>
@@ -297,6 +298,7 @@
       <section class="panel" id="corr" style="flex:none"><h3>Corrections</h3><div id="corrBody">
         <div class="sub">Plan the route for</div><div class="seg" id="rowBtns"></div>
         <div class="sub" style="margin-top:14px">Path taken <span class="dim">(normally worked out from each foe)</span></div><div id="rows"></div>
+      <div class="sub" style="margin-top:14px">Encounter types <span class="dim">(only if the map read one wrong)</span></div><div id="tyrows"></div>
       </div></section>
       <section class="panel" style="flex:none"><h3>Silhouettes &amp; training</h3>
         <div class="sub">Share what this console learned</div>
@@ -677,6 +679,11 @@ function drawSide(s) {
   // corrections
   const types = (s.map && s.map.rows) || [];
   setHTML($('rows'), [0, 1, 2].map((f) => `<div class="prow"><span class="l">Fight ${f + 1}</span><span class="pb">` + (types[f] || []).map((c, k) => `<button class="${(ctl.chosen || [])[f] === k ? 'on' : ''}" data-f="${f}" data-k="${k}" style="border-left:5px solid ${TCOL[String(c.type).toLowerCase()] || '#555'}"><b>${'ABCD'[k]}</b> ${esc(c.type)}</button>`).join('') + (types[f] && types[f].length ? '' : '<span class="dim" style="font-size:14px">not read</span>') + '</span></div>').join(''));
+  { const TYS = Object.keys(TCOL), ov = ctl.types || {};
+    const key = [0, 1, 2].map((f) => (types[f] || []).map((c, k) => (ov[f + ',' + k] || c.type) + (ov[f + ',' + k] ? '*' : '')).join()).join('|') + '|' + document.activeElement.id;
+    if ($('tyrows').dataset.k !== key) { $('tyrows').dataset.k = key;
+      setHTML($('tyrows'), [0, 1, 2].map((f) => `<div class="prow"><span class="l">Fight ${f + 1}</span><span class="pb">` + (types[f] || []).map((c, k) => { const o = ov[f + ',' + k], raw = String(c.type || '').toLowerCase();
+        return `<select class="tysel ${o ? 'you' : ''}" data-ty="${f},${k}" style="border-left:5px solid ${TCOL[o || raw] || '#555'}"><option value="">${'ABCD'[k]} · ${esc(raw || '?')}</option>` + TYS.map((t) => `<option value="${t}" ${t === o ? 'selected' : ''}>${'ABCD'[k]} · ${t}</option>`).join('') + '</select>'; }).join('') + (types[f] && types[f].length ? '' : '<span class="dim" style="font-size:14px">not read</span>') + '</span></div>').join('')); } }
   setHTML($('rowBtns'), ['Auto', '1', '2', '3', 'Boss'].map((l, i) => `<button class="${(i === 0 ? ctl.row == null : ctl.row === i - 1) ? 'on' : ''}" data-r="${i === 0 ? '' : i - 1}">${l}</button>`).join(''));
 }
 // The text reader often drops spaces ("Nicki canDynamax", "Ilt'ssupereffective"): split joined words back apart with a small
@@ -832,6 +839,7 @@ document.addEventListener('click', (e) => {
   else if (t.id === 'diagBtn') saveDiag();
   else if (t.id === 'scanBtn') { const b = $('lairBox'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; }
 });
+$('tyrows').onchange = (e) => { const t = e.target; if (!t.dataset.ty) return; const o = Object.assign({}, ctl.types || {}); if (t.value) o[t.dataset.ty] = t.value; else delete o[t.dataset.ty]; post({ types: o }); };
 $('trainSel').onchange = (e) => { const key = e.target.dataset.key, fx = Object.assign({}, ctl.guessFix || {}); if (e.target.value) fx[key] = e.target.value; else delete fx[key]; post({ guessFix: fx }); closePop(); };
 $('me').onchange = (e) => post({ me: e.target.value || null });
 $('bossType').onchange = (e) => post({ boss_type: e.target.value || null });

@@ -1138,8 +1138,8 @@ export class Advisor {
 
     // every combination of the options still open
     const open = i.stages.map((s, f) => {
-      if (f < from) return [s.chosen != null && s.options[s.chosen] ? s.chosen : -1];
       if (s.chosen != null && s.options[s.chosen]) return [s.chosen];
+      // a row already walked whose path is not known: any path that connects (it is only there to keep the route in one piece)
       const ids = s.options.map((o, k) => (isFilled(o) ? k : -1)).filter((k) => k >= 0);
       return ids.length ? ids : [-1];
     });
@@ -1150,12 +1150,18 @@ export class Advisor {
       const l = pk >= 0 ? i.stages[f - 1].options[pk]?.links : undefined;
       return !l || !l.length || k < 0 || l.includes(k);
     };
-    const walk = (f: number, pick: number[]) => {
+    // paths that can still be finished: pins and choices made by hand must leave a connected route (else the route breaks in the middle)
+    const linkTo = (f: number, k: number, k2: number) => { const l = k >= 0 ? i.stages[f].options[k]?.links : undefined; return !l || !l.length || k2 < 0 || l.includes(k2); };
+    const feas: Set<number>[] = [];
+    for (let f = nStages - 1; f >= 0; f--) feas[f] = new Set(open[f].filter((k) => f === nStages - 1 || open[f + 1].some((k2) => linkTo(f, k, k2) && feas[f + 1].has(k2))));
+    const walk = (f: number, pick: number[], strict: boolean) => {
       if (f === nStages) { combos.push({ pick, ...run(pick.map((k, g) => (k >= 0 ? i.stages[g].options[k] : null)), pick) }); return; }
-      const cand = open[f].filter((k) => ok(f, pick, k));
-      for (const k of cand.length ? cand : open[f]) walk(f + 1, [...pick, k]);
+      let cand = open[f].filter((k) => ok(f, pick, k) && (!strict || feas[f].has(k)));
+      if (!cand.length) cand = open[f];
+      for (const k of cand) walk(f + 1, [...pick, k], strict);
     };
-    walk(0, []);
+    walk(0, [], feas.every((x) => x.size > 0));
+    if (!combos.length) walk(0, [], false);
     combos.sort((x, y) => y.score - x.score);
     const best = combos[0];
     // best score reachable from each option at the first fork that is still open
