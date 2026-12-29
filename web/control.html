@@ -157,6 +157,8 @@
   .mate>div{min-width:0}
   .mate .advt{font-size:13px;color:var(--muted,#9aa3b8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mate .adv{min-height:23px;font-size:17px;font-weight:800;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mate{min-height:0!important;gap:6px 12px!important;padding:8px 12px!important}.mate .adv:empty{display:none}.mate .hp[style*=hidden]{display:none}
+  .stale{opacity:.45}
+  .ppm .mt{width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:5px}
   .pps{margin-top:-2px;flex:0 0 100%;display:grid;grid-template-columns:1fr 1fr;gap:1px 10px;font-size:12.5px;color:#b9c0dd;border-top:1px solid var(--line);padding-top:4px}
   .ppm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ppm b{color:var(--txt)}.ppm.low b{color:var(--amber)}.ppm.zero{opacity:.45}.ppm.zero b{color:#ff6b6b}
   .mods.tm{flex:0 0 100%;display:flex;flex-wrap:wrap;gap:4px}
@@ -526,10 +528,12 @@ function ppBlock(i, mon, k, live, s) {
     if (left == null && base != null) left = Math.max(0, base - (spent[n] || 0));
     if (left == null) return '';
     const cls = left === 0 ? 'zero' : mx && left / mx <= 0.25 ? 'low' : '';
-    return `<span class="ppm ${cls}" title="${esc(n)}: ${src}">${esc(n)} <b>${left}${mx ? '/' + mx : ''}</b></span>`;
+    const ty = data.moves[n] && data.moves[n].type;
+    return `<span class="ppm ${cls}" title="${esc(n)}${ty ? ' (' + ty + ')' : ''}: ${src}">${ty ? `<img class="mt" src="types/${ty}.png" alt="${ty}" style="background:${TCOL[ty] || '#555'}">` : ''}${esc(n)} <b>${left}${mx ? '/' + mx : ''}</b></span>`;
   }).join('');
   return rows ? `<div class="pps">${rows}</div>` : '';
 }
+const HPMEM = {};   // each player's last HP reading: a missed read keeps the last bar (dimmed) instead of showing none
 function drawTeam(s) {
   const kinds = kindsOf(s, ctl), players = (s.pick && s.pick.players) || [], picks = (s.pick && s.pick.picks) || {};
   let tm = null; try { tm = computeTeam(s, ctl, data, j.foes, j.memo); } catch (e) {}
@@ -545,9 +549,11 @@ function drawTeam(s) {
     if (mate && mate.move && s.phase === 'battle') { adv = '→ ' + (mate.label || mate.move); tip = mate.tag || ''; }
     else if (tm && tm.pick && tm.pick.kind === 'human' && tm.pick.decider === k.name) adv = 'pick ' + tm.pick.best;
     else if (tm && tm.swap && tm.swap.who && (i === 0 ? tm.swap.who.me : tm.swap.who.name === k.name) && (s.screen === 'swap' || s.screen === 'catch')) adv = 'take ' + tm.swap.name;
-    const hpf = party[i] && party[i].hp;
+    let hpf = party[i] && party[i].hp, stale = false;
+    const hk = String(k.name || i);
+    if (hpf != null) HPMEM[hk] = hpf; else if (HPMEM[hk] != null) { hpf = HPMEM[hk]; stale = true; }
     return `<div class="mate ${i === 0 ? 'me' : ''}">${spr(mon, 64)}<div style="min-width:0;flex:1"><div style="display:flex;align-items:center;gap:8px"><span class="who">${esc(k.name || (i === 0 ? 'You' : 'Player ' + (i + 1)))}</span><span class="kind ${k.kind}">${k.kind === 'me' ? 'YOU' : k.kind === 'human' ? 'REAL' : 'CPU'}</span></div>` +
-      `<div class="what">${mon && MON[mon] ? `<span class="ti">${MON[mon].types.map((t) => `<img src="types/${t}.png" alt="${t}" title="${t}">`).join('')}</span>` : ''}<span class="nmx">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</span></div>${hpf != null ? hpBar(hpf) : '<div class="hp" style="visibility:hidden"></div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div>${ppBlock(i, mon, k, live, s)}${(fsm && fsm.mates && fsm.mates[k.name] && fsm.mates[k.name].length) ? `<div class="mods tm">${modChips(fsm.mates[k.name])}</div>` : ''}</div>`;
+      `<div class="what">${mon && MON[mon] ? `<span class="ti">${MON[mon].types.map((t) => `<img src="types/${t}.png" alt="${t}" title="${t}">`).join('')}</span>` : ''}<span class="nmx">${esc(mon && MON[mon] ? fullName(MON[mon]) : '—')}</span></div>${hpf != null ? (stale ? `<div class="stale" title="HP not read just now: the last reading">${hpBar(hpf)}</div>` : hpBar(hpf)) : '<div class="dim" style="font-size:12px;margin-top:4px">HP not read yet</div>'}<div class="adv">${adv ? esc(adv) : ''}</div>${tip ? `<div class="advt">${esc(tip)}</div>` : ''}</div>${ppBlock(i, mon, k, live, s)}${(fsm && fsm.mates && fsm.mates[k.name] && fsm.mates[k.name].length) ? `<div class="mods tm">${modChips(fsm.mates[k.name])}</div>` : ''}</div>`;
   }).join('');
   setHTML($('team'), h);
   setHTML($('teamTag'), players.length ? `${kinds.filter((k) => k.kind === 'human').length} real teammate(s)` : 'names come from the draft');
@@ -584,7 +590,7 @@ function drawMap(s) {
   for (const m of lay.marks)
     nodes += `<div style="position:absolute;left:${m.x}px;top:${m.y}px;transform:translate(-50%,-50%);font-size:24px;filter:drop-shadow(0 2px 3px #000)">${ev[m.kind] || '•'}</div>`;
   // the start node under fight 1: both fight-1 spots hang off it, like the game's lair
-  const sx = W / 2, sy = H - 28;
+  const bn = lay.nodes.find((n) => n.f === 3), sx = bn ? bn.x : W / 2, sy = H - 28;     // centred under the boss (the row labels push the lair right of the middle)
   for (const n of lay.nodes.filter((n) => n.f === 0)) svg += `<line x1="${sx}" y1="${sy - 16}" x2="${n.x}" y2="${n.y}" stroke="${n.taken ? '#ffffff' : '#39405c'}" stroke-width="${n.taken ? 5 : 3}" opacity=".8"/>`;
   nodes += `<div class="node start" style="left:${sx}px;top:${sy}px">START</div>`;
   ['Fight 1', 'Fight 2', 'Fight 3', 'Boss'].forEach((l, f) => { nodes += `<div class="rowlab" style="top:${ys[f]}px">${l}</div>`; });

@@ -1586,6 +1586,7 @@ class Run:
         if not e or e['mon'] != mid:
             e = self.team_pp[who.lower()] = dict(mon=mid, spent={})
         e['spent'][name] = e['spent'].get(name, 0) + cost
+        event('pp_count', who=who, move=name, cost=cost, spent=e['spent'][name])
         self.bump()
 
     def auto_boss_type(self):
